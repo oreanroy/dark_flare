@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -19,6 +20,9 @@ type Application struct {
 	MetadataSchemaID string     `json:"metadata_schema_id,omitempty"`
 	Connector        *Connector `json:"connector,omitempty"`
 	ConnectorType    string     `json:"connector_type,omitempty"`
+	LogSource        string     `json:"log_source,omitempty"`
+	SampleCount      int        `json:"sample_count"`
+	ParserSuccess    *float64   `json:"parser_success,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
@@ -32,18 +36,18 @@ type Connector struct {
 	Password      string          `json:"password,omitempty"`
 	APIKey        string          `json:"api_key,omitempty"`
 	Config        json.RawMessage `json:"config,omitempty"`
+	HasPassword   bool            `json:"has_password,omitempty"`
+	HasAPIKey     bool            `json:"has_api_key,omitempty"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 func (c Connector) Public() Connector {
 	out := c
-	if out.Password != "" {
-		out.Password = ""
-	}
-	if out.APIKey != "" {
-		out.APIKey = ""
-	}
+	out.HasPassword = out.Password != ""
+	out.HasAPIKey = out.APIKey != ""
+	out.Password = ""
+	out.APIKey = ""
 	return out
 }
 
@@ -61,7 +65,9 @@ FROM applications ORDER BY created_at DESC`)
 		if err != nil {
 			return nil, err
 		}
-		a.ConnectorType = s.ConnectorType(a.ConnectorID)
+		if err := s.attachApplicationDetails(&a); err != nil {
+			return nil, err
+		}
 		items = append(items, a)
 	}
 	return items, rows.Err()
@@ -81,6 +87,9 @@ FROM applications WHERE id = ?`, id)
 			pub := c.Public()
 			a.Connector = &pub
 		}
+	}
+	if err := s.attachApplicationDetails(&a); err != nil {
+		return Application{}, err
 	}
 	return a, nil
 }
@@ -154,6 +163,104 @@ FROM connectors WHERE id = ?`, id).Scan(
 	c.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	c.UpdatedAt, _ = time.Parse(time.RFC3339, updated)
 	return c, nil
+}
+
+// UpsertConnector replaces the connector for an application.
+// A blank password or API key keeps the secret already stored.
+func (s *Store) UpsertConnector(appID string, incoming Connector) (Application, error) {
+	app, err := s.GetApplication(appID)
+	if err != nil {
+		return Application{}, err
+	}
+	if incoming.Type == "" {
+		return Application{}, fmt.Errorf("connector type is required")
+	}
+	if len(incoming.Config) == 0 {
+		incoming.Config = json.RawMessage(`{}`)
+	}
+	t := now()
+	if app.ConnectorID == "" {
+		incoming.ID = newID()
+		incoming.ApplicationID = appID
+		incoming.CreatedAt = t
+		incoming.UpdatedAt = t
+		tx, err := s.db.Begin()
+		if err != nil {
+			return Application{}, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec(`
+INSERT INTO connectors (id, application_id, log_source, user_name, password, type, api_key, config, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			incoming.ID, appID, incoming.LogSource, incoming.UserName, incoming.Password, incoming.Type, incoming.APIKey, string(incoming.Config),
+			incoming.CreatedAt.Format(time.RFC3339), incoming.UpdatedAt.Format(time.RFC3339),
+		); err != nil {
+			return Application{}, err
+		}
+		if _, err := tx.Exec(`UPDATE applications SET connector_id = ?, updated_at = ? WHERE id = ?`, incoming.ID, t.Format(time.RFC3339), appID); err != nil {
+			return Application{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return Application{}, err
+		}
+		return s.GetApplication(appID)
+	}
+
+	existing, err := s.GetConnector(app.ConnectorID)
+	if err != nil {
+		return Application{}, err
+	}
+	if incoming.Password == "" {
+		incoming.Password = existing.Password
+	}
+	if incoming.APIKey == "" {
+		incoming.APIKey = existing.APIKey
+	}
+	if _, err := s.db.Exec(`
+UPDATE connectors
+SET log_source = ?, user_name = ?, password = ?, type = ?, api_key = ?, config = ?, updated_at = ?
+WHERE id = ?`,
+		incoming.LogSource, incoming.UserName, incoming.Password, incoming.Type, incoming.APIKey, string(incoming.Config),
+		t.Format(time.RFC3339), existing.ID,
+	); err != nil {
+		return Application{}, err
+	}
+	if _, err := s.db.Exec(`UPDATE applications SET updated_at = ? WHERE id = ?`, t.Format(time.RFC3339), appID); err != nil {
+		return Application{}, err
+	}
+	return s.GetApplication(appID)
+}
+
+func (s *Store) attachApplicationDetails(a *Application) error {
+	if a.Connector != nil {
+		a.ConnectorType = a.Connector.Type
+		a.LogSource = a.Connector.LogSource
+	} else if a.ConnectorID != "" {
+		c, err := s.GetConnector(a.ConnectorID)
+		if err == nil {
+			pub := c.Public()
+			a.Connector = &pub
+			a.ConnectorType = pub.Type
+			a.LogSource = pub.LogSource
+		} else {
+			a.ConnectorType = s.ConnectorType(a.ConnectorID)
+		}
+	}
+	n, err := s.sampleCount(a.ID)
+	if err != nil {
+		return err
+	}
+	a.SampleCount = n
+	if a.ActiveParserID != "" {
+		var rate float64
+		err := s.db.QueryRow(`SELECT success_rate FROM parsers WHERE id = ?`, a.ActiveParserID).Scan(&rate)
+		if err == nil {
+			a.ParserSuccess = &rate
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) UpdateApplication(id string, a Application) (Application, error) {

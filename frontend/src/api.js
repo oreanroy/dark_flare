@@ -22,10 +22,14 @@ export const api = {
   getApplication: (id) => request(`/api/v1/applications/${id}`),
   createApplication: (body) =>
     request("/api/v1/applications", { method: "POST", body: JSON.stringify(body) }),
+  updateConnector: (id, body) =>
+    request(`/api/v1/applications/${id}/connector`, { method: "PUT", body: JSON.stringify(body) }),
+  getSamples: (id) => request(`/api/v1/applications/${id}/samples`),
   sampleLogs: (id, body) =>
-    request(`/api/v1/applications/${id}/sample`, { method: "POST", body: JSON.stringify(body) }),
+    request(`/api/v1/applications/${id}/samples`, { method: "POST", body: JSON.stringify(body) }),
+  resetSamples: (id) => request(`/api/v1/applications/${id}/samples`, { method: "DELETE" }),
   generateParser: (id, body) =>
-    request(`/api/v1/applications/${id}/generate-parser`, {
+    request(`/api/v1/applications/${id}/parser`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
