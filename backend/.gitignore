@@ -1,0 +1,10 @@
+/bin/
+/data/
+*.db
+*.exe
+server
+.DS_Store
+harness/.env
+harness/.env/
+harness/*.swp
+harness/logs/*.log

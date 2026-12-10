@@ -1,0 +1,69 @@
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: darkflare-clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    environment:
+      CLICKHOUSE_DB: darkflare
+      CLICKHOUSE_USER: darkflare
+      CLICKHOUSE_PASSWORD: darkflare
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "darkflare", "--password", "darkflare", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  sqlite:
+    image: keinos/sqlite3:3.47.0
+    container_name: darkflare-sqlite
+    volumes:
+      - sqlite-data:/data
+    working_dir: /data
+    command: ["sh", "-c", "test -f /data/darkflare.db || sqlite3 /data/darkflare.db 'VACUUM;'; exec tail -f /dev/null"]
+    restart: unless-stopped
+
+  go-web-server:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: darkflare-api
+    ports:
+      - "8080:8080"
+    volumes:
+      - sqlite-data:/data
+      - ../assets/samples:/samples:ro
+    env_file:
+      - ../.env
+    environment:
+      PORT: "8080"
+      DATABASE_PATH: /data/darkflare.db
+      CLICKHOUSE_DSN: clickhouse://darkflare:darkflare@clickhouse:9000/darkflare
+      HARNESS_PROMPTS: /app/prompts
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      sqlite:
+        condition: service_started
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: darkflare-ui
+    ports:
+      - "3000:80"
+    depends_on:
+      - go-web-server
+    restart: unless-stopped
+
+volumes:
+  clickhouse-data:
+  sqlite-data:
