@@ -52,6 +52,7 @@ An opensource SIEM (security information and event management) software.
   - parser (parser code)
   - application_id
   - success_rate
+  - parsing_sucessfull (bool)
 
 - Grammar
   - id

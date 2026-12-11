@@ -58,19 +58,29 @@ FROM applications ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	items := make([]Application, 0)
 	for rows.Next() {
 		a, err := scanApplication(rows)
 		if err != nil {
-			return nil, err
-		}
-		if err := s.attachApplicationDetails(&a); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		items = append(items, a)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	// Close rows before running follow-up queries because SetMaxOpenConns(1) limits the pool to a single connection.
+	for i := range items {
+		if err := s.attachApplicationDetails(&items[i]); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 
 func (s *Store) GetApplication(id string) (Application, error) {
