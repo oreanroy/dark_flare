@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
+import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
 
 function configObject(config) {
   if (!config) return {};
@@ -41,6 +42,7 @@ export default function ApplicationDetail() {
   const [from, setFrom] = useState("");
   const [useNow, setUseNow] = useState(true);
   const [result, setResult] = useState(null);
+  const [metadataSchema, setMetadataSchema] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -52,15 +54,17 @@ export default function ApplicationDetail() {
     setError("");
     setNotice("");
     setResult(null);
+    setMetadataSchema(null);
     setConfirmReset(false);
-    Promise.all([api.getApplication(id), api.catalog(), api.getSamples(id)])
-      .then(([appRes, catalogRes, sampleRes]) => {
+    Promise.all([api.getApplication(id), api.catalog(), api.getSamples(id), api.getMetadataSchema(id)])
+      .then(([appRes, catalogRes, sampleRes, metaRes]) => {
         if (cancel) return;
         const application = appRes.data;
         const connectors = catalogRes.connectors || [];
         setCatalog(catalogRes);
         setApp(application);
         setSample(sampleRes.data || emptySample(id));
+        setMetadataSchema(metaRes.data || null);
         fillConnector(application.connector, connectors);
       })
       .catch((e) => {
@@ -230,6 +234,10 @@ export default function ApplicationDetail() {
               <dt>Parser</dt>
               <dd>{parserText}</dd>
             </div>
+            <div>
+              <dt>Metadata</dt>
+              <dd>{metadataSchema?.fields?.length ? `${metadataSchema.fields.length} fields` : "Not set"}</dd>
+            </div>
           </dl>
           {notice && <p className="banner ok">{notice}</p>}
           {busy && <p className="banner">{busy}</p>}
@@ -353,6 +361,22 @@ export default function ApplicationDetail() {
                   </p>
                 )}
                 {result?.parser_run?.grammar && <pre className="logpane">{result.parser_run.grammar}</pre>}
+              </section>
+              <section className="panel stack">
+                <h2>Metadata schema</h2>
+                <p className="dim">
+                  Identify important metadata fields from logs, edit them as needed, and save to the metadata schema.
+                </p>
+                <MetadataFieldsEditor
+                  appId={id}
+                  initialSchema={metadataSchema}
+                  sampleWindow={{ from: useNow ? "now" : from, limit: 100 }}
+                  disabled={!!busy}
+                  onSaved={(updatedApp, savedSchema) => {
+                    if (updatedApp) setApp(updatedApp);
+                    if (savedSchema) setMetadataSchema(savedSchema);
+                  }}
+                />
               </section>
             </div>
           </div>

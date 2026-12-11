@@ -33,4 +33,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getMetadataSchema: (id) => request(`/api/v1/applications/${id}/metadata`),
+  identifyMetadataFields: (id, body = {}) =>
+    request(`/api/v1/applications/${id}/metadata/identify`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  saveMetadataSchema: (id, body) =>
+    request(`/api/v1/applications/${id}/metadata`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
 };

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api.js";
+import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
 
 const STEPS = ["Identity", "Connector", "Sample", "Parser"];
 
@@ -98,6 +99,9 @@ export default function AddApplication() {
         limit: 200,
       });
       setResult(res.data);
+      if (res.data?.application) {
+        setApp(res.data.application);
+      }
       setStep(3);
     } catch (e) {
       setError(e.message);
@@ -267,9 +271,30 @@ export default function AddApplication() {
               : `Not saved. Match ${result.parser_run?.success_percent}% — below the 90% bar.`}
           </p>
           <pre className="logpane">{result.parser_run?.grammar}</pre>
-          <button className="btn primary" type="button" onClick={() => navigate("/")}>
-            Back to bench
-          </button>
+          <section className="panel stack">
+            <h2>Important metadata fields</h2>
+            <p className="dim">
+              Identify security-relevant metadata fields from the sampled logs, edit them if needed, and save to the metadata schema.
+            </p>
+            <MetadataFieldsEditor
+              appId={app?.id}
+              sampleWindow={{ from: useNow ? "now" : from, limit: 100 }}
+              disabled={!!busy}
+              onSaved={(updatedApp) => {
+                if (updatedApp) setApp(updatedApp);
+              }}
+            />
+          </section>
+          <div className="row">
+            {app?.id && (
+              <button className="btn" type="button" onClick={() => navigate(`/applications/${app.id}`)}>
+                Open application
+              </button>
+            )}
+            <button className="btn primary" type="button" onClick={() => navigate("/")}>
+              Back to bench
+            </button>
+          </div>
         </div>
       )}
     </main>

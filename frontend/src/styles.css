@@ -146,7 +146,7 @@ nav a.active, nav a:hover { color: var(--phosphor); }
 .back:hover { color: var(--phosphor); }
 .summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   margin: 18px 0;
 }
@@ -194,6 +194,8 @@ input, select {
   font-family: "IBM Plex Mono", monospace;
 }
 .row { display: flex; gap: 10px; flex-wrap: wrap; }
+.field-row { display: flex; gap: 8px; align-items: center; }
+.field-row input { flex: 1; min-width: 0; }
 .steps {
   display: flex;
   gap: 12px;

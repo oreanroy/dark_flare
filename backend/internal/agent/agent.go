@@ -30,6 +30,7 @@ type Config struct {
 	APIKey     string
 	Model      string
 	PromptsDir string
+	BaseURL    string
 }
 
 type Result struct {
@@ -52,6 +53,9 @@ type Client struct {
 func New(cfg Config) *Client {
 	if cfg.Model == "" {
 		cfg.Model = defaultModel
+	}
+	if cfg.BaseURL == "" {
+		cfg.BaseURL = groqURL
 	}
 	return &Client{cfg: cfg, http: &http.Client{Timeout: 2 * time.Minute}}
 }
@@ -166,6 +170,14 @@ func writeParser(ebnf, dir string) (string, error) {
 }
 
 func (c *Client) complete(ctx context.Context, prompt string) (string, error) {
+	raw, err := c.completeRaw(ctx, prompt)
+	if err != nil {
+		return "", err
+	}
+	return extractGrammar(raw), nil
+}
+
+func (c *Client) completeRaw(ctx context.Context, prompt string) (string, error) {
 	model := c.cfg.Model
 	body, err := json.Marshal(map[string]any{
 		"model": model,
@@ -179,7 +191,7 @@ func (c *Client) complete(ctx context.Context, prompt string) (string, error) {
 	}
 	var lastErr error
 	for attempt := 0; attempt < 6; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, groqURL, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.BaseURL, bytes.NewReader(body))
 		if err != nil {
 			return "", err
 		}
@@ -226,7 +238,7 @@ func (c *Client) complete(ctx context.Context, prompt string) (string, error) {
 		if len(parsed.Choices) == 0 {
 			return "", fmt.Errorf("groq returned no message")
 		}
-		return extractGrammar(parsed.Choices[0].Message.Content), nil
+		return parsed.Choices[0].Message.Content, nil
 	}
 	if lastErr != nil {
 		return "", lastErr

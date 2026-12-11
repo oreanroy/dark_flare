@@ -11,6 +11,7 @@ type Config struct {
 	DatabasePath string
 	GroqAPIKey   string
 	GroqModel    string
+	GroqBaseURL  string
 	PromptsDir   string
 }
 
@@ -25,6 +26,7 @@ func FromEnv() Config {
 		DatabasePath: env("DATABASE_PATH", "./data/darkflare.db"),
 		GroqAPIKey:   firstEnv("GPT_OSS_API_KEY", "GROQ_API_KEY"),
 		GroqModel:    env("GROQ_MODEL", "openai/gpt-oss-120b"),
+		GroqBaseURL:  env("GROQ_BASE_URL", ""),
 		PromptsDir:   prompts,
 	}
 }

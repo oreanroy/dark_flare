@@ -23,6 +23,7 @@ type Application struct {
 	LogSource        string     `json:"log_source,omitempty"`
 	SampleCount      int        `json:"sample_count"`
 	ParserSuccess    *float64   `json:"parser_success,omitempty"`
+	MetadataFields   []string   `json:"metadata_fields,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
@@ -268,6 +269,15 @@ func (s *Store) attachApplicationDetails(a *Application) error {
 			a.ParserSuccess = &rate
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+	}
+	if a.MetadataSchemaID != "" {
+		fields, err := s.metadataSchemaFields(a.MetadataSchemaID)
+		if err != nil {
+			return err
+		}
+		if len(fields) > 0 {
+			a.MetadataFields = fields
 		}
 	}
 	return nil
