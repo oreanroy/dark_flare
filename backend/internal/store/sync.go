@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,7 +12,31 @@ import (
 	"github.com/darkflare/backend/connectors"
 )
 
-const DefaultSyncFrequency = 60
+const (
+	MinSyncFrequency     = 5 * 60
+	MaxSyncFrequency     = 24 * 60 * 60
+	DefaultSyncFrequency = MinSyncFrequency
+)
+
+// ErrSyncFrequency is returned when cadence is outside 5 minutes .. 1 day.
+var ErrSyncFrequency = errors.New("frequency must be between 5 minutes and 1 day")
+
+func ValidateSyncFrequency(seconds int) error {
+	if seconds < MinSyncFrequency || seconds > MaxSyncFrequency {
+		return ErrSyncFrequency
+	}
+	return nil
+}
+
+func ClampSyncFrequency(seconds int) int {
+	if seconds < MinSyncFrequency {
+		return MinSyncFrequency
+	}
+	if seconds > MaxSyncFrequency {
+		return MaxSyncFrequency
+	}
+	return seconds
+}
 
 // Checkpoint is the exclusive-enough cursor for the next pull.
 // Offset is the connector record offset at Ts (file line, kafka offset). Zero means time-only.
@@ -121,6 +146,54 @@ WHERE application_id = ?`, v, appID)
 	return err
 }
 
+func (s *Store) SetSyncFrequency(appID string, seconds int) error {
+	if err := ValidateSyncFrequency(seconds); err != nil {
+		return err
+	}
+	if err := s.EnsureSyncJob(appID); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE sync_jobs SET frequency = ? WHERE application_id = ?`, seconds, appID)
+	return err
+}
+
+func sameSyncFrom(a, b *time.Time) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.UTC().Truncate(time.Second).Equal(b.UTC().Truncate(time.Second))
+}
+
+// SaveSyncSettings updates origin and/or frequency. Origin changes reset the cursor.
+func (s *Store) SaveSyncSettings(appID string, from *time.Time, frequency int) error {
+	if err := s.EnsureSyncJob(appID); err != nil {
+		return err
+	}
+	job, err := s.GetSyncJob(appID)
+	if err != nil {
+		return err
+	}
+	if frequency > 0 {
+		if err := ValidateSyncFrequency(frequency); err != nil {
+			return err
+		}
+		if frequency != job.Frequency {
+			if err := s.SetSyncFrequency(appID, frequency); err != nil {
+				return err
+			}
+		}
+	}
+	if !sameSyncFrom(job.SyncFrom, from) {
+		if err := s.SetSyncOrigin(appID, from); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) JobHeldBy(appID, processID string) (bool, error) {
 	if appID == "" || processID == "" {
 		return false, nil
@@ -175,9 +248,7 @@ WHERE a.active = 1
 
 		lockTS := at.Format(time.RFC3339)
 		for _, c := range due {
-			if c.freq <= 0 {
-				c.freq = DefaultSyncFrequency
-			}
+			c.freq = ClampSyncFrequency(c.freq)
 			if c.lastSync != "" {
 				last, err := time.Parse(time.RFC3339, c.lastSync)
 				if err != nil {

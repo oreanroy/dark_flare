@@ -73,13 +73,55 @@ func splitSQL(body string) []string {
 		}
 		cleaned = append(cleaned, line)
 	}
+	src := strings.Join(cleaned, "\n")
 	var out []string
-	for _, part := range strings.Split(strings.Join(cleaned, "\n"), ";") {
-		stmt := strings.TrimSpace(part)
-		if stmt == "" {
+	var cur strings.Builder
+	beginDepth := 0
+	for i := 0; i < len(src); i++ {
+		if sqlWordAt(src, i, "BEGIN") {
+			beginDepth++
+			cur.WriteString(src[i : i+5])
+			i += 4
 			continue
 		}
+		if beginDepth > 0 && sqlWordAt(src, i, "END") {
+			beginDepth--
+			cur.WriteString(src[i : i+3])
+			i += 2
+			continue
+		}
+		if src[i] == ';' && beginDepth == 0 {
+			stmt := strings.TrimSpace(cur.String())
+			if stmt != "" {
+				out = append(out, stmt)
+			}
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(src[i])
+	}
+	if stmt := strings.TrimSpace(cur.String()); stmt != "" {
 		out = append(out, stmt)
 	}
 	return out
+}
+
+func sqlWordAt(src string, i int, word string) bool {
+	if i+len(word) > len(src) {
+		return false
+	}
+	if !strings.EqualFold(src[i:i+len(word)], word) {
+		return false
+	}
+	if i > 0 && sqlIdentByte(src[i-1]) {
+		return false
+	}
+	if i+len(word) < len(src) && sqlIdentByte(src[i+len(word)]) {
+		return false
+	}
+	return true
+}
+
+func sqlIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
 }

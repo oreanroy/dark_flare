@@ -2,8 +2,28 @@ package store
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestSplitSQLKeepsTriggerBody(t *testing.T) {
+	stmts := splitSQL(`
+UPDATE sync_jobs SET frequency = 300 WHERE frequency < 300;
+CREATE TRIGGER trg
+BEFORE INSERT ON sync_jobs
+FOR EACH ROW
+WHEN NEW.frequency < 300 OR NEW.frequency > 86400
+BEGIN
+	SELECT RAISE(ABORT, 'frequency must be between 5 minutes and 1 day');
+END;
+`)
+	if len(stmts) != 2 {
+		t.Fatalf("stmts=%d %#v", len(stmts), stmts)
+	}
+	if !strings.Contains(stmts[1], "RAISE") || !strings.Contains(stmts[1], "END") {
+		t.Fatalf("trigger split: %q", stmts[1])
+	}
+}
 
 func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "darkflare.db"))
@@ -40,7 +60,7 @@ func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 	if err := st.db.QueryRow(`SELECT COUNT(1) FROM schema_migrations`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n < 6 {
+	if n < 8 {
 		t.Fatalf("schema_migrations=%d", n)
 	}
 	var count int

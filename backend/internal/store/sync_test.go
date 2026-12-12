@@ -80,14 +80,14 @@ func TestSyncJobsClaimCompleteRelease(t *testing.T) {
 		t.Fatalf("%+v", job)
 	}
 
-	soon, err := st.ClaimDueJobs(now.Add(30 * time.Second))
+	soon, err := st.ClaimDueJobs(now.Add(4 * time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(soon) != 0 {
 		t.Fatalf("claimed before frequency elapsed: %+v", soon)
 	}
-	later, err := st.ClaimDueJobs(now.Add(61 * time.Second))
+	later, err := st.ClaimDueJobs(now.Add(5*time.Minute + time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,5 +211,29 @@ func TestSetSyncOrigin(t *testing.T) {
 	}
 	if job.SyncFrom != nil {
 		t.Fatalf("expected unbounded origin, got %v", job.SyncFrom)
+	}
+	if err := st.SetSyncFrequency(app.ID, 10*60); err != nil {
+		t.Fatal(err)
+	}
+	job, err = st.GetSyncJob(app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Frequency != 10*60 {
+		t.Fatalf("frequency=%d", job.Frequency)
+	}
+	if err := st.SetSyncFrequency(app.ID, 60); err == nil {
+		t.Fatal("expected reject below 5 minutes")
+	}
+	if err := st.SetSyncFrequency(app.ID, MaxSyncFrequency+1); err == nil {
+		t.Fatal("expected reject above 1 day")
+	}
+	_, err = st.db.Exec(`UPDATE sync_jobs SET frequency = 60 WHERE application_id = ?`, app.ID)
+	if err == nil {
+		t.Fatal("expected sqlite trigger to reject 60s")
+	}
+	_, err = st.db.Exec(`UPDATE sync_jobs SET frequency = ? WHERE application_id = ?`, MaxSyncFrequency+1, app.ID)
+	if err == nil {
+		t.Fatal("expected sqlite trigger to reject >1 day")
 	}
 }
