@@ -75,10 +75,7 @@ func (c *Connector) Read(ctx context.Context, window connectors.Window) ([]conne
 		if !window.To.IsZero() && !ts.Before(window.To) {
 			break
 		}
-		if !window.Contains(ts) {
-			continue
-		}
-		out = append(out, connectors.Record{
+		rec := connectors.Record{
 			Timestamp: ts,
 			Line:      string(msg.Value),
 			Source:    c.cfg.Topic,
@@ -87,7 +84,11 @@ func (c *Connector) Read(ctx context.Context, window connectors.Window) ([]conne
 				"partition": fmt.Sprintf("%d", msg.Partition),
 				"key":       string(msg.Key),
 			},
-		})
+		}
+		if !window.Accept(rec) {
+			continue
+		}
+		out = append(out, rec)
 	}
 	return out, nil
 }

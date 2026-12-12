@@ -30,6 +30,13 @@ An opensource SIEM (security information and event management) software.
 
 
 ### LLD
+Connectors
+Parser generator
+Metadata indentifier
+Metadata extractor
+Log sync
+rule engine generator
+aggregator + analtiycs
 
 #### DB design
 
@@ -45,6 +52,9 @@ An opensource SIEM (security information and event management) software.
   - active grammar_id
   - connector_id
   - metadata_schema_id
+  - extractor_id
+  - sync_job_id
+
 
 - Parsers
   - id
@@ -63,7 +73,6 @@ An opensource SIEM (security information and event management) software.
   - id
   - application_id
   - fields
-  - application_type
 
 - Connector
   - id
@@ -77,8 +86,21 @@ An opensource SIEM (security information and event management) software.
   - id
   - parser_id
   - sampled_log_lines
-  - succes
+  - success
 
+- extractor
+  - id
+  - application_id
+  - extractor_code (code)
+
+- sync_jobs
+  - id
+  - application_id
+  - locked_timestamp
+  - locked_by_process_id
+  - frequency
+  - last_checkpoint
+  - last_log_sync_at
 
 ========= Analytics DB =============
 

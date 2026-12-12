@@ -29,6 +29,18 @@ services:
     command: ["sh", "-c", "test -f /data/darkflare.db || sqlite3 /data/darkflare.db 'VACUUM;'; exec tail -f /dev/null"]
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    container_name: darkflare-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   go-web-server:
     build:
       context: ../backend
@@ -51,6 +63,50 @@ services:
         condition: service_healthy
       sqlite:
         condition: service_started
+    restart: unless-stopped
+
+  pipeline-scheduler:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: darkflare-scheduler
+    command: ["/app/pipeline", "--role=beat"]
+    env_file:
+      - ../.env
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  pipeline-worker:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: darkflare-worker
+    command: ["/app/pipeline", "--role=worker"]
+    volumes:
+      - sqlite-data:/data
+      - ../assets/samples:/samples:ro
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_PATH: /data/darkflare.db
+      CLICKHOUSE_DSN: clickhouse://darkflare:darkflare@clickhouse:9000/darkflare
+      REDIS_URL: redis://redis:6379
+      HARNESS_PROMPTS: /app/prompts
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sqlite:
+        condition: service_started
+    healthcheck:
+      disable: true
     restart: unless-stopped
 
   ui:

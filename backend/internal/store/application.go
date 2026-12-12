@@ -18,6 +18,7 @@ type Application struct {
 	ActiveGrammarID  string     `json:"active_grammar_id,omitempty"`
 	ConnectorID      string     `json:"connector_id,omitempty"`
 	MetadataSchemaID string     `json:"metadata_schema_id,omitempty"`
+	ExtractorID      string     `json:"extractor_id,omitempty"`
 	Connector        *Connector `json:"connector,omitempty"`
 	ConnectorType    string     `json:"connector_type,omitempty"`
 	LogSource        string     `json:"log_source,omitempty"`
@@ -54,7 +55,7 @@ func (c Connector) Public() Connector {
 
 func (s *Store) ListApplications() ([]Application, error) {
 	rows, err := s.db.Query(`
-SELECT id, name, type, subtype, active, active_parser_id, active_grammar_id, connector_id, metadata_schema_id, created_at, updated_at
+SELECT id, name, type, subtype, active, active_parser_id, active_grammar_id, connector_id, metadata_schema_id, extractor_id, created_at, updated_at
 FROM applications ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -86,7 +87,7 @@ FROM applications ORDER BY created_at DESC`)
 
 func (s *Store) GetApplication(id string) (Application, error) {
 	row := s.db.QueryRow(`
-SELECT id, name, type, subtype, active, active_parser_id, active_grammar_id, connector_id, metadata_schema_id, created_at, updated_at
+SELECT id, name, type, subtype, active, active_parser_id, active_grammar_id, connector_id, metadata_schema_id, extractor_id, created_at, updated_at
 FROM applications WHERE id = ?`, id)
 	a, err := scanApplication(row)
 	if err != nil {
@@ -312,9 +313,9 @@ func scanApplication(row scanner) (Application, error) {
 	var a Application
 	var created, updated string
 	var active int
-	var parserID, grammarID, connectorID, schemaID sql.NullString
+	var parserID, grammarID, connectorID, schemaID, extractorID sql.NullString
 	if err := row.Scan(
-		&a.ID, &a.Name, &a.Type, &a.Subtype, &active, &parserID, &grammarID, &connectorID, &schemaID, &created, &updated,
+		&a.ID, &a.Name, &a.Type, &a.Subtype, &active, &parserID, &grammarID, &connectorID, &schemaID, &extractorID, &created, &updated,
 	); err != nil {
 		return Application{}, err
 	}
@@ -323,6 +324,7 @@ func scanApplication(row scanner) (Application, error) {
 	a.ActiveGrammarID = grammarID.String
 	a.ConnectorID = connectorID.String
 	a.MetadataSchemaID = schemaID.String
+	a.ExtractorID = extractorID.String
 	a.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	a.UpdatedAt, _ = time.Parse(time.RFC3339, updated)
 	return a, nil

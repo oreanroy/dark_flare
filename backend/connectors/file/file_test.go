@@ -39,6 +39,35 @@ func TestFileReadWindow(t *testing.T) {
 	}
 }
 
+func TestFileReadSameSecondOffsetCursor(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nginx.log")
+	body := `93.180.71.3 - - [17/May/2015:10:05:03 +0000] "GET /a HTTP/1.1" 200 1
+93.180.71.3 - - [17/May/2015:10:05:03 +0000] "GET /b HTTP/1.1" 200 2
+93.180.71.3 - - [17/May/2015:10:05:03 +0000] "GET /c HTTP/1.1" 200 3
+`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(mustJSON(t, Config{Path: path}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2015, 5, 17, 10, 5, 3, 0, time.UTC)
+	recs, err := c.Read(context.Background(), connectors.Window{
+		From:        from,
+		To:          from.Add(time.Hour),
+		Limit:       2,
+		AfterOffset: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 2 || recs[0].Offset != 2 || recs[1].Offset != 3 {
+		t.Fatalf("want remaining same-second lines after offset 1, got %+v", recs)
+	}
+}
+
 func mustJSON(t *testing.T, v any) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(v)

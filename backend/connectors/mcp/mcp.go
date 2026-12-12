@@ -47,9 +47,17 @@ func (c *Connector) Kind() string { return "mcp" }
 func (c *Connector) Close() error { return nil }
 
 func (c *Connector) Read(ctx context.Context, window connectors.Window) ([]connectors.Record, error) {
+	from := window.From
+	if from.IsZero() {
+		from = time.Unix(0, 0).UTC()
+	}
+	to := window.To
+	if to.IsZero() {
+		to = time.Now().UTC()
+	}
 	args := map[string]any{
-		"from":    window.From.UTC().Format(time.RFC3339Nano),
-		"to":      window.To.UTC().Format(time.RFC3339Nano),
+		"from":    from.UTC().Format(time.RFC3339Nano),
+		"to":      to.UTC().Format(time.RFC3339Nano),
 		"backend": c.cfg.Backend,
 		"limit":   window.Limit,
 	}
@@ -134,7 +142,7 @@ func parseMCPResult(raw []byte, window connectors.Window, backend string) ([]con
 		if rec.Source == "" {
 			rec.Source = "mcp:" + backend
 		}
-		if rec.Timestamp.IsZero() || window.Contains(rec.Timestamp) {
+		if rec.Timestamp.IsZero() || window.Accept(rec) {
 			out = append(out, rec)
 		}
 		if window.Capped(len(out)) {

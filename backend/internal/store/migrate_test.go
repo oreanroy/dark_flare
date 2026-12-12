@@ -25,6 +25,8 @@ func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 		"metadata_schemas",
 		"connectors",
 		"parser_runs",
+		"extractors",
+		"sync_jobs",
 	}
 	for _, table := range want {
 		var name string
@@ -38,7 +40,7 @@ func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 	if err := st.db.QueryRow(`SELECT COUNT(1) FROM schema_migrations`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n < 2 {
+	if n < 6 {
 		t.Fatalf("schema_migrations=%d", n)
 	}
 	var count int
@@ -47,5 +49,11 @@ func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("applications.subtype missing")
+	}
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('applications') WHERE name = 'extractor_id'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("applications.extractor_id missing")
 	}
 }

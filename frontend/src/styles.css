@@ -169,7 +169,7 @@ nav a.active, nav a:hover { color: var(--phosphor); }
 .panel h2 { margin: 0 0 14px; font-size: 1.25rem; }
 .hint { margin: -6px 0 0; color: var(--mute); font-size: 0.78rem; }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--phosphor);
   outline-offset: 2px;
 }
@@ -222,5 +222,74 @@ input, select {
   padding: 12px;
   font-size: 0.75rem;
   color: var(--phosphor);
+}
+.json-label {
+  display: grid;
+  gap: 8px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.jsonpane {
+  width: 100%;
+  min-height: 220px;
+  resize: vertical;
+  overflow: auto;
+  background: #070806;
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--phosphor);
+  tab-size: 2;
+}
+.jsonpane:focus {
+  border-color: var(--phosphor);
+  outline: none;
+}
+.extract-table-wrap {
+  overflow: auto;
+  max-height: 360px;
+  border: 1px solid var(--line);
+  background: #070806;
+}
+.extract-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.72rem;
+  color: var(--phosphor);
+}
+.extract-table th {
+  position: sticky;
+  top: 0;
+  background: #10140c;
+  color: var(--mute);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.extract-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #1b2016;
+  color: var(--ink);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.extract-table tr:hover td {
+  color: var(--phosphor);
+}
+.extract-json {
+  min-height: 160px;
+  max-height: 280px;
 }
 .check { display: flex; align-items: center; gap: 8px; }

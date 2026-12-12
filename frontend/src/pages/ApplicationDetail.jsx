@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
 import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
+import ExtractorEditor from "../components/ExtractorEditor.jsx";
 
 function configObject(config) {
   if (!config) return {};
@@ -26,6 +27,14 @@ function emptySample(applicationId) {
   return { application_id: applicationId, lines: [], line_count: 0 };
 }
 
+function toDateTimeLocal(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function ApplicationDetail() {
   const { id } = useParams();
   const [catalog, setCatalog] = useState({ connectors: [] });
@@ -43,7 +52,10 @@ export default function ApplicationDetail() {
   const [useNow, setUseNow] = useState(true);
   const [result, setResult] = useState(null);
   const [metadataSchema, setMetadataSchema] = useState(null);
+  const [extractor, setExtractor] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [syncMode, setSyncMode] = useState("all");
+  const [syncFrom, setSyncFrom] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -55,9 +67,17 @@ export default function ApplicationDetail() {
     setNotice("");
     setResult(null);
     setMetadataSchema(null);
+    setExtractor(null);
     setConfirmReset(false);
-    Promise.all([api.getApplication(id), api.catalog(), api.getSamples(id), api.getMetadataSchema(id)])
-      .then(([appRes, catalogRes, sampleRes, metaRes]) => {
+    Promise.all([
+      api.getApplication(id),
+      api.catalog(),
+      api.getSamples(id),
+      api.getMetadataSchema(id),
+      api.getExtractor(id),
+      api.getSync(id).catch(() => ({ data: { from: null } })),
+    ])
+      .then(([appRes, catalogRes, sampleRes, metaRes, extractorRes, syncRes]) => {
         if (cancel) return;
         const application = appRes.data;
         const connectors = catalogRes.connectors || [];
@@ -65,7 +85,16 @@ export default function ApplicationDetail() {
         setApp(application);
         setSample(sampleRes.data || emptySample(id));
         setMetadataSchema(metaRes.data || null);
+        setExtractor(extractorRes.data || null);
         fillConnector(application.connector, connectors);
+        const origin = syncRes?.data?.from;
+        if (origin) {
+          setSyncMode("at");
+          setSyncFrom(toDateTimeLocal(origin));
+        } else {
+          setSyncMode("all");
+          setSyncFrom("");
+        }
       })
       .catch((e) => {
         if (!cancel) setError(e.message);
@@ -174,6 +203,31 @@ export default function ApplicationDetail() {
     }
   }
 
+  async function saveSyncOrigin() {
+    setBusy("Saving sync start…");
+    setError("");
+    setNotice("");
+    try {
+      let from = "all";
+      if (syncMode === "now") from = "now";
+      if (syncMode === "at") from = syncFrom;
+      const res = await api.saveSync(id, { from });
+      const origin = res?.data?.from;
+      if (origin) {
+        setSyncMode("at");
+        setSyncFrom(toDateTimeLocal(origin));
+      } else if (syncMode !== "now") {
+        setSyncMode("all");
+        setSyncFrom("");
+      }
+      setNotice("Sync will start from the chosen time. The cursor was reset.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function regenerate() {
     setBusy("Regenerating parser. This can take a minute…");
     setError("");
@@ -237,6 +291,14 @@ export default function ApplicationDetail() {
             <div>
               <dt>Metadata</dt>
               <dd>{metadataSchema?.fields?.length ? `${metadataSchema.fields.length} fields` : "Not set"}</dd>
+            </div>
+            <div>
+              <dt>Extractor</dt>
+              <dd>
+                {extractor?.id
+                  ? `${Object.keys(extractor.mapping || {}).length} fields${extractor.source ? ` · ${extractor.source}` : ""}`
+                  : "Not set"}
+              </dd>
             </div>
           </dl>
           {notice && <p className="banner ok">{notice}</p>}
@@ -303,6 +365,29 @@ export default function ApplicationDetail() {
             </section>
             <div className="stack">
               <section className="panel">
+                <h2>Log sync</h2>
+                <p className="dim">
+                  Pipeline pulls from this origin on the first run (or after you save). It is not limited to now.
+                </p>
+                <label>
+                  Start from
+                  <select value={syncMode} onChange={(e) => setSyncMode(e.target.value)}>
+                    <option value="all">All history</option>
+                    <option value="at">Specific time</option>
+                    <option value="now">Now</option>
+                  </select>
+                </label>
+                {syncMode === "at" && (
+                  <label>
+                    Start time
+                    <input type="datetime-local" value={syncFrom} onChange={(e) => setSyncFrom(e.target.value)} />
+                  </label>
+                )}
+                <button className="btn primary" type="button" onClick={saveSyncOrigin} disabled={!!busy || (syncMode === "at" && !syncFrom)}>
+                  Save sync start
+                </button>
+              </section>
+              <section className="panel">
                 <h2>Sample logs</h2>
                 <label className="check">
                   <input type="checkbox" checked={useNow} onChange={(e) => setUseNow(e.target.checked)} />
@@ -365,7 +450,7 @@ export default function ApplicationDetail() {
               <section className="panel stack">
                 <h2>Metadata schema</h2>
                 <p className="dim">
-                  Identify important metadata fields from logs, edit them as needed, and save to the metadata schema.
+                  Identify important metadata fields from logs. Review the JSON, edit it if needed, and save to the metadata schema.
                 </p>
                 <MetadataFieldsEditor
                   appId={id}
@@ -375,6 +460,22 @@ export default function ApplicationDetail() {
                   onSaved={(updatedApp, savedSchema) => {
                     if (updatedApp) setApp(updatedApp);
                     if (savedSchema) setMetadataSchema(savedSchema);
+                  }}
+                />
+              </section>
+              <section className="panel stack">
+                <h2>Extractor</h2>
+                <p className="dim">
+                  Map parser captures onto the metadata schema. The generator tries first; if that fails, an LLM retries up to 5 times on sampled logs.
+                </p>
+                <ExtractorEditor
+                  appId={id}
+                  initialExtractor={extractor}
+                  canGenerate={!!app?.active_parser_id && (metadataSchema?.fields || []).length > 0}
+                  disabled={!!busy}
+                  onSaved={(updatedApp, saved) => {
+                    if (updatedApp) setApp(updatedApp);
+                    if (saved) setExtractor(saved);
                   }}
                 />
               </section>

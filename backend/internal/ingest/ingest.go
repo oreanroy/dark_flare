@@ -38,18 +38,8 @@ func Sample(ctx context.Context, conn store.Connector, req SampleRequest) (Sampl
 	if req.To.IsZero() {
 		req.To = req.From.Add(time.Hour)
 	}
-	raw, err := configJSON(conn)
-	if err != nil {
-		return SampleResult{}, err
-	}
-	c, err := connectors.Open(conn.Type, raw)
-	if err != nil {
-		return SampleResult{}, err
-	}
-	defer c.Close()
-
 	window := connectors.Window{From: req.From, To: req.To, Limit: req.Limit}
-	recs, err := c.Read(ctx, window)
+	recs, err := ReadLogs(ctx, conn, window)
 	if err != nil {
 		return SampleResult{}, err
 	}
@@ -58,6 +48,7 @@ func Sample(ctx context.Context, conn store.Connector, req SampleRequest) (Sampl
 		out.Lines = append(out.Lines, r.Line)
 	}
 	if len(out.Lines) == 0 && (conn.Type == "file" || conn.Type == "logfile") {
+		raw, _ := configJSON(conn)
 		path := filePath(conn, raw)
 		lines, err := headFile(path, req.Limit)
 		if err != nil {
@@ -112,6 +103,21 @@ func configJSON(conn store.Connector) (json.RawMessage, error) {
 		cfg["brokers"] = brokers
 	}
 	return json.Marshal(cfg)
+}
+
+// ReadLogs pulls connector records for a window. Unlike Sample, an empty window is not an error
+// and file sources do not fall back to the head of the file.
+func ReadLogs(ctx context.Context, conn store.Connector, window connectors.Window) ([]connectors.Record, error) {
+	raw, err := configJSON(conn)
+	if err != nil {
+		return nil, err
+	}
+	c, err := connectors.Open(conn.Type, raw)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	return c.Read(ctx, window)
 }
 
 func filePath(conn store.Connector, raw json.RawMessage) string {

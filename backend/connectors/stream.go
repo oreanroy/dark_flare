@@ -9,10 +9,14 @@ import (
 
 // Window is the pair of checkpoints used to pull a log slice.
 // Bounds are half-open: [From, To). A zero bound is unbounded on that side.
+// AfterOffset is the last ingested connector offset at From. Same-second lines
+// with Offset <= AfterOffset are skipped so nginx-style shared timestamps do
+// not re-ingest or fill Limit with already-seen rows.
 type Window struct {
-	From  time.Time `json:"from"`
-	To    time.Time `json:"to"`
-	Limit int       `json:"limit,omitempty"`
+	From        time.Time `json:"from"`
+	To          time.Time `json:"to"`
+	Limit       int       `json:"limit,omitempty"`
+	AfterOffset int64     `json:"after_offset,omitempty"`
 }
 
 func (w Window) Contains(ts time.Time) bool {
@@ -26,6 +30,24 @@ func (w Window) Contains(ts time.Time) bool {
 		return false
 	}
 	return true
+}
+
+// Accept is Contains plus the (ts, offset) cursor. Use this when reading records.
+func (w Window) Accept(rec Record) bool {
+	ts := rec.Timestamp.UTC()
+	if !w.Contains(ts) {
+		return false
+	}
+	if w.AfterOffset <= 0 || w.From.IsZero() {
+		return true
+	}
+	if !ts.Equal(w.From.UTC()) {
+		return true
+	}
+	if rec.Offset == 0 {
+		return false
+	}
+	return rec.Offset > w.AfterOffset
 }
 
 func (w Window) Capped(n int) bool {

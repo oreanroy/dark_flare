@@ -95,15 +95,16 @@ func readFile(path string, window connectors.Window, remaining int) ([]connector
 		if !ok {
 			continue
 		}
-		if !window.Contains(ts) {
-			continue
-		}
-		out = append(out, connectors.Record{
+		rec := connectors.Record{
 			Timestamp: ts,
 			Line:      line,
 			Source:    path,
 			Offset:    n,
-		})
+		}
+		if !window.Accept(rec) {
+			continue
+		}
+		out = append(out, rec)
 	}
 	return out, sc.Err()
 }

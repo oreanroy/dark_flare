@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
+import ExtractorEditor from "../components/ExtractorEditor.jsx";
 
 const STEPS = ["Identity", "Connector", "Sample", "Parser"];
 
@@ -25,6 +26,7 @@ export default function AddApplication() {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [metadataSaved, setMetadataSaved] = useState(false);
 
   useEffect(() => {
     api.catalog().then(setCatalog).catch((e) => setError(e.message));
@@ -274,7 +276,7 @@ export default function AddApplication() {
           <section className="panel stack">
             <h2>Important metadata fields</h2>
             <p className="dim">
-              Identify security-relevant metadata fields from the sampled logs, edit them if needed, and save to the metadata schema.
+              Identify security-relevant metadata fields from the sampled logs. Review the JSON, edit it if needed, and save to the metadata schema.
             </p>
             <MetadataFieldsEditor
               appId={app?.id}
@@ -282,9 +284,26 @@ export default function AddApplication() {
               disabled={!!busy}
               onSaved={(updatedApp) => {
                 if (updatedApp) setApp(updatedApp);
+                setMetadataSaved(true);
               }}
             />
           </section>
+          {metadataSaved && (
+            <section className="panel stack">
+              <h2>Extractor</h2>
+              <p className="dim">
+                Generate an extractor from the parser and metadata fields, test it on the sample, then save it.
+              </p>
+              <ExtractorEditor
+                appId={app?.id}
+                canGenerate={!!result?.saved && metadataSaved}
+                disabled={!!busy}
+                onSaved={(updatedApp) => {
+                  if (updatedApp) setApp(updatedApp);
+                }}
+              />
+            </section>
+          )}
           <div className="row">
             {app?.id && (
               <button className="btn" type="button" onClick={() => navigate(`/applications/${app.id}`)}>

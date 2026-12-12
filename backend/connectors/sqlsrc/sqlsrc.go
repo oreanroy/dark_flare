@@ -56,6 +56,9 @@ func (s *Store) Kind() string { return s.kind }
 func (s *Store) Read(ctx context.Context, window connectors.Window) ([]connectors.Record, error) {
 	from := window.From
 	to := window.To
+	if from.IsZero() {
+		from = time.Unix(0, 0).UTC()
+	}
 	if to.IsZero() {
 		to = time.Now().UTC().Add(time.Hour)
 	}
@@ -75,14 +78,15 @@ func (s *Store) Read(ctx context.Context, window connectors.Window) ([]connector
 		if err := rows.Scan(&ts, &line); err != nil {
 			return nil, err
 		}
-		if !window.Contains(ts) {
-			continue
-		}
-		out = append(out, connectors.Record{
+		rec := connectors.Record{
 			Timestamp: ts,
 			Line:      line,
 			Source:    s.kind,
-		})
+		}
+		if !window.Accept(rec) {
+			continue
+		}
+		out = append(out, rec)
 	}
 	return out, rows.Err()
 }

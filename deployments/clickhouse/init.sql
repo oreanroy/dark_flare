@@ -13,11 +13,12 @@ ORDER BY (application_id, ts);
 
 CREATE TABLE IF NOT EXISTS darkflare.parsed_events
 (
+    event_id UInt64,
     ts DateTime64(3),
     application_id LowCardinality(String),
     application_type LowCardinality(String),
     fields String
 )
-ENGINE = MergeTree
+ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts)
-ORDER BY (application_id, ts);
+ORDER BY (application_id, ts, event_id);

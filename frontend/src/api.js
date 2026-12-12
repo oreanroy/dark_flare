@@ -44,4 +44,28 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  getExtractor: (id) => request(`/api/v1/applications/${id}/extractor`),
+  generateExtractor: (id) =>
+    request(`/api/v1/applications/${id}/extractor`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  saveExtractor: (id, body) =>
+    request(`/api/v1/applications/${id}/extractor`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  getSync: (id) => request(`/api/v1/applications/${id}/sync`),
+  saveSync: (id, body) =>
+    request(`/api/v1/applications/${id}/sync`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  previewExtractor: (id, body = null) =>
+    body
+      ? request(`/api/v1/applications/${id}/extractor/preview`, {
+          method: "POST",
+          body: JSON.stringify(body),
+        })
+      : request(`/api/v1/applications/${id}/extractor/preview`),
 };

@@ -14,3 +14,20 @@ func TestWindowContains(t *testing.T) {
 		t.Fatalf("window bounds")
 	}
 }
+
+func TestWindowAcceptSameSecondOffset(t *testing.T) {
+	ts := time.Date(2015, 5, 17, 10, 5, 3, 0, time.UTC)
+	w := Window{From: ts, To: ts.Add(time.Hour), AfterOffset: 10}
+	if w.Accept(Record{Timestamp: ts, Offset: 10}) {
+		t.Fatal("equal offset at From must skip")
+	}
+	if !w.Accept(Record{Timestamp: ts, Offset: 11}) {
+		t.Fatal("later offset same second must pass")
+	}
+	if !w.Accept(Record{Timestamp: ts.Add(time.Second), Offset: 1}) {
+		t.Fatal("later second must pass")
+	}
+	if w.Accept(Record{Timestamp: ts, Offset: 0}) {
+		t.Fatal("time-only record at From must skip when AfterOffset is set")
+	}
+}
