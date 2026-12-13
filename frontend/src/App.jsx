@@ -2,6 +2,7 @@ import { NavLink, Route, Routes } from "react-router-dom";
 import Home from "./pages/Home.jsx";
 import AddApplication from "./pages/AddApplication.jsx";
 import ApplicationDetail from "./pages/ApplicationDetail.jsx";
+import Detection from "./pages/Detection.jsx";
 
 export default function App() {
   return (
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/applications/new" element={<AddApplication />} />
         <Route path="/applications/:id" element={<ApplicationDetail />} />
+        <Route path="/applications/:id/detection" element={<Detection />} />
       </Routes>
     </div>
   );

@@ -102,12 +102,56 @@ aggregator + analtiycs
   - last_checkpoint
   - last_log_sync_at
 
+- application_rules (extra per-application rules only; base packs live in `backend/internal/anomaly_rules`)
+  - id
+  - application_id
+  - name
+  - description
+  - severity
+  - kind
+  - framework
+  - framework_id
+  - spec (JSON predicates, never raw SQL)
+  - enabled
+  - created_at
+  - updated_at
+
+- rule_scans
+  - application_id
+  - last_rule_scan_at
+  - last_scanned_ts
+
 ========= Analytics DB =============
 
-metadata_base_event
+parsed_events
+  - event_id
+  - ts
+  - application_id
+  - application_type
+  - fields (JSON metadata)
 
-application_id
-metata_fields..
+security_findings
+  - finding_id
+  - ts
+  - application_id
+  - rule_id
+  - rule_name
+  - severity
+  - source (builtin | llm)
+  - kind (match | aggregate)
+  - event_id
+  - evidence
+
+Base detection packs (in Go under `backend/internal/anomaly_rules`; human-readable catalogs in `anomaly_rules/`):
+
+| Application type | Pack | Catalog file |
+| --- | --- | --- |
+| `web_server` | `WebServer()` | `anomaly_rules/webserver.txt` |
+| `web_application` | `WebApplication()` | `anomaly_rules/webapplication.txt` |
+| `api_gateway` | `APIGateway()` | `anomaly_rules/api_gateway.txt` |
+| `database` | `Database()` | `anomaly_rules/relational_database.txt` |
+| `database` / `redis` | `Redis()` | `anomaly_rules/relational_database.txt` |
+| WAF / CRS classes (on `web_server`) | — | `anomaly_rules/waf.txt` |
 
 
 

@@ -1,0 +1,29 @@
+Web server — OWASP Top 10:2021 + CRS-class URL/UA checks
+Implemented in backend/internal/anomaly_rules/web_server.go
+Application type: web_server (nginx, apache, …)
+
+These rules run on access-log metadata (client_ip, endpoint, method, status_code,
+user_agent, request_size). They do not require a request body.
+
+--------------------------------------------------------------------------------
+name                 severity  kind        catalog         when
+--------------------------------------------------------------------------------
+path-traversal       high      match       owasp A01:2021  ../  ..\  %2e%2e  %252e in endpoint
+local-file-include   high      match       owasp A01:2021  /etc/passwd, win.ini, /etc/shadow
+admin-forced-browse  medium    match       owasp A01:2021  /wp-admin, /phpmyadmin, /server-status, /.git, /admin
+unsafe-http-method   medium    match       owasp A01:2021  PUT, DELETE, CONNECT, TRACE, TRACK
+sql-injection        high      match       owasp A03:2021  CRS-942 tokens in endpoint
+xss-probe            medium    match       owasp A03:2021  CRS-941 tokens in endpoint
+command-injection    high      match       owasp A03:2021  CRS-932 tokens in endpoint
+ssti-probe           high      match       owasp A03:2021  {{  ${  freemarker  jinja
+crlf-injection       medium    match       owasp A03:2021  %0d%0a  %0a%0d
+sensitive-file       medium    match       owasp A05:2021  .env .git/ .bak .sql phpinfo web.config
+scanner-user-agent   medium    match       owasp A06:2021  sqlmap nuclei httpx katana ffuf dalfox nmap nikto gobuster feroxbuster dirbuster zgrab masscan burp zap artex wpscan
+log4shell            critical  match       owasp A06:2021  ${jndi  ${${
+known-rce-path       high      match       owasp A06:2021  struts, spring.cloud.function, thinkphp, /_framework/
+ssrf-probe           high      match       owasp A10:2021  169.254.169.254, metadata.google.internal, localhost, 127.0.0.1, file://
+auth-failure-burst   medium    aggregate   owasp A07:2021  401/403 on login-like paths, count >= 20 per IP in 5m
+recon-404-flood      low       aggregate   owasp A01:2021  404 count >= 40 per IP in 5m
+endpoint-enum        medium    aggregate   owasp A01:2021  uniq(endpoint) >= 40 per IP in 5m
+error-spike          medium    aggregate   owasp A05:2021  status prefix 5, count >= 15 per IP in 5m
+large-request        low       match       owasp A03:2021  request_size >= 1000000

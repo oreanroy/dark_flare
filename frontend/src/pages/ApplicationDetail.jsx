@@ -240,6 +240,17 @@ export default function ApplicationDetail() {
             onNotice={setNotice}
             onError={setError}
           />
+          <section className="panel detect-jump">
+            <div>
+              <h2>Detection</h2>
+              <p className="dim">
+                Base packs, extra rules, and ClickHouse findings live on a dedicated dashboard for this application.
+              </p>
+            </div>
+            <Link className="btn primary" to={`/applications/${id}/detection`}>
+              Open detection dashboard
+            </Link>
+          </section>
           <dl className="summary">
             <div>
               <dt>Connector</dt>

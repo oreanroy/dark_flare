@@ -1,0 +1,25 @@
+API Gateway — OWASP API Security Top 10:2023
+Implemented in backend/internal/anomaly_rules/api_gateway.go
+Application type: api_gateway
+
+These rules run on gateway metadata (client_ip, status_code, method, endpoint, user_agent)
+plus PII-safe body_* indicators. They do not store request bodies.
+
+--------------------------------------------------------------------------------
+name                 severity  kind        catalog              when
+--------------------------------------------------------------------------------
+consumer-403-ratio   medium    aggregate   owasp-api API1:2023  403/404 count >= 30 per client_ip in 5m (BOLA-shaped)
+auth-401-burst       medium    aggregate   owasp-api API2:2023  401 count >= 20 per client_ip in 5m
+rate-abuse           medium    aggregate   owasp-api API4:2023  request count >= 120 per client_ip in 1m
+privileged-method    high      match       owasp-api API5:2023  PUT/DELETE/PATCH on /admin, /internal, /manage
+debug-surface        low       match       owasp-api API8:2023  /swagger, /openapi, /graphiql, /api-docs
+scanner-user-agent   medium    match       owasp-api API8:2023  sqlmap, nuclei, ffuf, httpx, katana, artex, burp, zap
+body-ssrf            high      match       owasp-api API7:2023  body_ssrf_kw >= 1 (cloud metadata / file:// / localhost)
+
+Catalog coverage (log-visible subset; not a full WAF):
+  API1 Broken Object Level Authorization  -> consumer-403-ratio
+  API2 Broken Authentication              -> auth-401-burst
+  API4 Unrestricted Resource Consumption  -> rate-abuse
+  API5 Broken Function Level Authorization-> privileged-method
+  API7 Server Side Request Forgery        -> body-ssrf
+  API8 Security Misconfiguration          -> debug-surface, scanner-user-agent

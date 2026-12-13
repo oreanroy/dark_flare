@@ -9,6 +9,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/darkflare/backend/internal/detect"
 	"github.com/darkflare/backend/internal/store"
 	"github.com/darkflare/backend/internal/syncer"
 	"github.com/hibiken/asynq"
@@ -33,6 +34,7 @@ type EnqueueFunc func(ctx context.Context, job store.ClaimedJob) error
 type Handler struct {
 	Store   *store.Store
 	Sync    *syncer.Runner
+	Detect  *detect.Scanner
 	Enqueue EnqueueFunc
 }
 
@@ -130,6 +132,11 @@ func (h *Handler) SyncApp(ctx context.Context, t *asynq.Task) error {
 	}
 	if !ok {
 		log.Printf("complete skipped for %s (lock moved)", p.ApplicationID)
+	}
+	if h.Detect != nil {
+		if _, err := h.Detect.Run(ctx, p.ApplicationID); err != nil {
+			log.Printf("rule scan %s: %v", p.ApplicationID, err)
+		}
 	}
 	return nil
 }

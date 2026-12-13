@@ -11,6 +11,7 @@ import (
 
 	"github.com/darkflare/backend/internal/analytics"
 	"github.com/darkflare/backend/internal/config"
+	"github.com/darkflare/backend/internal/detect"
 	"github.com/darkflare/backend/internal/pipeline"
 	"github.com/darkflare/backend/internal/store"
 	"github.com/darkflare/backend/internal/syncer"
@@ -60,6 +61,7 @@ func main() {
 	h := &pipeline.Handler{
 		Store:   st,
 		Sync:    &syncer.Runner{Store: st, Sink: ch},
+		Detect:  &detect.Scanner{Store: st, CH: ch},
 		Enqueue: pipeline.EnqueueSync(client),
 	}
 	runWorker(ctx, redisOpt, h)

@@ -1,0 +1,25 @@
+Relational database — OWASP Database Security Cheat Sheet + CIS
+Implemented in backend/internal/anomaly_rules/database.go
+Application type: database (postgres, sqlite, rds, …)
+Subtype redis uses the Redis pack in the same Go file.
+
+Postgres / SQLite / RDS
+--------------------------------------------------------------------------------
+name              severity  kind        catalog                    when
+--------------------------------------------------------------------------------
+failed-login      medium    match       owasp-db access-control    password authentication failed, FATAL password, login failed, access denied
+auth-brute        high      aggregate   cis-postgres failed-login  failed-login messages, count >= 10 per client_ip in 5m
+privileged-ddl    high      match       owasp-db least-privilege   drop table/database, alter role, create user, grant
+data-exfil        high      match       owasp-db exfil             COPY, pg_read_file, lo_import, into outfile, .dump
+superuser-remote  medium    match       cis-postgres superuser     user = postgres
+injection-syntax  medium    match       owasp-db injection         syntax error, unterminated, union select
+
+Redis (application type database, subtype redis)
+--------------------------------------------------------------------------------
+name              severity  kind        catalog                    when
+--------------------------------------------------------------------------------
+redis-config      high      match       cis-redis config           CONFIG
+redis-flush       high      match       cis-redis flush            FLUSHALL, FLUSHDB
+redis-debug       high      match       cis-redis debug            DEBUG, MODULE LOAD
+redis-replica     high      match       cis-redis replication      SLAVEOF, REPLICAOF
+redis-auth-fail   medium    match       owasp-db access-control    invalid password, NOAUTH, AUTH failed

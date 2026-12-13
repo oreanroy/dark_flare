@@ -7,6 +7,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/cespare/xxhash/v2"
 )
 
 type Event struct {
@@ -55,7 +56,7 @@ func (w *Writer) Close() error {
 }
 
 func (w *Writer) ensureSchema(ctx context.Context) error {
-	return w.conn.Exec(ctx, `
+	if err := w.conn.Exec(ctx, `
 CREATE TABLE IF NOT EXISTS parsed_events
 (
     event_id UInt64,
@@ -66,7 +67,51 @@ CREATE TABLE IF NOT EXISTS parsed_events
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts)
-ORDER BY (application_id, ts, event_id)`)
+ORDER BY (application_id, ts, event_id)`); err != nil {
+		return err
+	}
+	return w.conn.Exec(ctx, `
+CREATE TABLE IF NOT EXISTS security_findings
+(
+    finding_id UInt64,
+    ts DateTime64(3),
+    application_id LowCardinality(String),
+    rule_id String,
+    rule_name String,
+    severity LowCardinality(String),
+    source LowCardinality(String),
+    kind LowCardinality(String),
+    event_id UInt64,
+    evidence String
+)
+ENGINE = ReplacingMergeTree
+PARTITION BY toYYYYMM(ts)
+ORDER BY (application_id, ts, finding_id)`)
+}
+
+type Finding struct {
+	FindingID     uint64
+	Ts            time.Time
+	ApplicationID string
+	RuleID        string
+	RuleName      string
+	Severity      string
+	Source        string
+	Kind          string
+	EventID       uint64
+	Evidence      string
+}
+
+func FindingID(appID, ruleID string, eventID uint64, extra string) uint64 {
+	h := xxhash.New()
+	_, _ = h.WriteString(appID)
+	_, _ = h.WriteString("\n")
+	_, _ = h.WriteString(ruleID)
+	_, _ = h.WriteString("\n")
+	_, _ = h.WriteString(fmt.Sprint(eventID))
+	_, _ = h.WriteString("\n")
+	_, _ = h.WriteString(extra)
+	return h.Sum64()
 }
 
 func (w *Writer) InsertEvents(ctx context.Context, events []Event) error {
@@ -90,4 +135,76 @@ func (w *Writer) InsertEvents(ctx context.Context, events []Event) error {
 		}
 	}
 	return batch.Send()
+}
+
+func (w *Writer) InsertFindings(ctx context.Context, findings []Finding) error {
+	if w == nil || w.conn == nil {
+		return fmt.Errorf("clickhouse writer is not configured")
+	}
+	if len(findings) == 0 {
+		return nil
+	}
+	batch, err := w.conn.PrepareBatch(ctx, `INSERT INTO security_findings (finding_id, ts, application_id, rule_id, rule_name, severity, source, kind, event_id, evidence)`)
+	if err != nil {
+		return err
+	}
+	for _, f := range findings {
+		ts := f.Ts
+		if ts.IsZero() {
+			ts = time.Now().UTC()
+		}
+		if err := batch.Append(f.FindingID, ts.UTC(), f.ApplicationID, f.RuleID, f.RuleName, f.Severity, f.Source, f.Kind, f.EventID, f.Evidence); err != nil {
+			return err
+		}
+	}
+	return batch.Send()
+}
+
+func (w *Writer) EventRange(ctx context.Context, appID string) (from, to time.Time, n uint64, err error) {
+	if w == nil || w.conn == nil {
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("clickhouse writer is not configured")
+	}
+	row := w.conn.QueryRow(ctx, `
+SELECT min(ts), max(ts), count()
+FROM parsed_events
+WHERE application_id = ?`, appID)
+	if err := row.Scan(&from, &to, &n); err != nil {
+		return time.Time{}, time.Time{}, 0, err
+	}
+	return from, to, n, nil
+}
+
+func (w *Writer) Query(ctx context.Context, query string, args ...any) (driver.Rows, error) {
+	if w == nil || w.conn == nil {
+		return nil, fmt.Errorf("clickhouse writer is not configured")
+	}
+	return w.conn.Query(ctx, query, args...)
+}
+
+func (w *Writer) ListFindings(ctx context.Context, appID string, limit int) ([]Finding, error) {
+	if w == nil || w.conn == nil {
+		return nil, fmt.Errorf("clickhouse writer is not configured")
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := w.conn.Query(ctx, `
+SELECT finding_id, ts, application_id, rule_id, rule_name, severity, source, kind, event_id, evidence
+FROM security_findings
+WHERE application_id = ?
+ORDER BY ts DESC
+LIMIT ?`, appID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Finding
+	for rows.Next() {
+		var f Finding
+		if err := rows.Scan(&f.FindingID, &f.Ts, &f.ApplicationID, &f.RuleID, &f.RuleName, &f.Severity, &f.Source, &f.Kind, &f.EventID, &f.Evidence); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
 }

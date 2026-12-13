@@ -10,6 +10,7 @@ import (
 
 	"github.com/darkflare/backend/connectors"
 	"github.com/darkflare/backend/internal/analytics"
+	"github.com/darkflare/backend/internal/detect/bodyfeat"
 	"github.com/darkflare/backend/internal/ingest"
 	"github.com/darkflare/backend/internal/store"
 	tool "github.com/darkflare/harness/tools/extractorgen"
@@ -126,6 +127,10 @@ func (r *Runner) Run(ctx context.Context, appID string, ck store.Checkpoint) (Re
 			out.Failed++
 			continue
 		}
+		for k, v := range bodyfeat.FromMetadata(meta) {
+			meta[k] = v
+		}
+		bodyfeat.StripBodyFields(meta)
 		out.Extracted++
 		fields, err := json.Marshal(meta)
 		if err != nil {

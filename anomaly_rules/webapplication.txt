@@ -1,0 +1,25 @@
+Web application — OWASP Top 10 + ASVS/WSTG + PII-safe body indicators
+Implemented in backend/internal/anomaly_rules/web_application.go
+Application type: web_application
+
+App logs may include a request body. Raw body and PII values are not stored.
+Sync derives body_* / pii_* indicators (entropy, keyword-class hits, schema hash,
+magic class) and strips the body field before ClickHouse.
+
+--------------------------------------------------------------------------------
+name                  severity  kind        catalog         when
+--------------------------------------------------------------------------------
+debug-in-prod         low       match       owasp A05:2021  level contains DEBUG or TRACE
+stack-trace           medium    match       owasp A05:2021  Traceback, stack trace, NullPointerException, at java., at org.springframework
+sql-in-exception      high      match       owasp A03:2021  SQL text in exception
+auth-failure-message  medium    aggregate   owasp A07:2021  login-failure messages, count >= 15 per IP in 5m
+body-sqli             high      match       owasp A03:2021  body_sql_kw >= 1
+body-xss              medium    match       owasp A03:2021  body_xss_kw >= 1
+body-ssti             high      match       owasp A03:2021  body_ssti >= 1
+body-jndi             critical  match       owasp A06:2021  body_jndi >= 1
+body-nested-encoding  medium    match       owasp A03:2021  body_decode_layers >= 2
+body-high-entropy     medium    match       owasp A03:2021  body_entropy >= 5 and body_bytes >= 4096
+body-deep-json        low       match       owasp A03:2021  body_json_depth >= 8
+body-magic-mismatch   medium    match       owasp A05:2021  body_magic_mismatch = 1
+body-pii-card         high      match       owasp A04:2021  pii_card = 1 (indicator only; PAN is not stored)
+path-trav-message     high      match       owasp A01:2021  ../ or /etc/passwd in message

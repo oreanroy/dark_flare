@@ -61,6 +61,23 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  getRules: (id) => request(`/api/v1/applications/${id}/rules`),
+  generateRules: (id) =>
+    request(`/api/v1/applications/${id}/rules/generate`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  scanRules: (id) =>
+    request(`/api/v1/applications/${id}/rules/scan`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  setRuleEnabled: (id, ruleId, enabled) =>
+    request(`/api/v1/applications/${id}/rules/${ruleId}`, {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }),
+  listFindings: (id) => request(`/api/v1/applications/${id}/findings`),
   previewExtractor: (id, body = null) =>
     body
       ? request(`/api/v1/applications/${id}/extractor/preview`, {
