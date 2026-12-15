@@ -90,6 +90,16 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ enabled }),
     }),
+  listInvestigations: (id) => request(`/api/v1/applications/${id}/investigations`),
+  getInvestigation: (id, investigationId) =>
+    request(`/api/v1/applications/${id}/investigations/${investigationId}`),
+  createInvestigation: (id, body) =>
+    request(`/api/v1/applications/${id}/investigations`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteInvestigation: (id, investigationId) =>
+    request(`/api/v1/applications/${id}/investigations/${investigationId}`, { method: "DELETE" }),
   listFindings: (id, incidentId) => {
     const q = incidentId ? `?incident_id=${encodeURIComponent(incidentId)}` : "";
     return request(`/api/v1/applications/${id}/findings${q}`);

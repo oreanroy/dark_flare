@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
+import InvestigatePanel from "../components/InvestigatePanel.jsx";
 
 const MIN_FREQ_MINUTES = 5;
 const MAX_FREQ_MINUTES = 24 * 60;
@@ -259,6 +260,7 @@ export default function Detection() {
       {error && <p className="banner error">{error}</p>}
       {notice && <p className="banner ok">{notice}</p>}
       {busy && <p className="banner">{busy}</p>}
+      <InvestigatePanel appId={id} />
       <section className="panel stack" id="analyse-job">
         <h2>Analysis job</h2>
         <p className="dim">

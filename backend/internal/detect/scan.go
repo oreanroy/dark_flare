@@ -16,7 +16,7 @@ import (
 
 type Scanner struct {
 	Store *store.Store
-	CH    *analytics.Writer
+	CH    Analytics
 }
 
 type ScanResult struct {

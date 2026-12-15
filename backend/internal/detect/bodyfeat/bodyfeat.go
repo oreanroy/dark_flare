@@ -10,14 +10,84 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var (
-	reEmail = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}`)
-	reCard  = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
-	reSSN   = regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`)
-	reJWT   = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+	reEmail      = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}`)
+	reCard       = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
+	reSSN        = regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`)
+	reJWT        = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+	reJSONSecret = regexp.MustCompile(`(?i)"(password|authorization|token)"\s*:\s*"(?:\\.|[^"\\])*"`)
+	reKVSecret   = regexp.MustCompile(`(?i)\b(password|authorization|token)\b\s*[:=]\s*(?:bearer\s+)?\S+`)
 )
+
+// MaxPayloadBytes is the per-side cap for a stored investigation payload.
+// Shorter values are stored in full after masking.
+const MaxPayloadBytes = 20 * 1024
+
+// RequestFields and ResponseFields are extractor keys that carry raw bodies.
+var (
+	RequestFields  = []string{"body", "request_body", "payload", "post_data", "json_body"}
+	ResponseFields = []string{"response_body", "response", "resp"}
+)
+
+// Side is one masked request or response ready to store.
+type Side struct {
+	Text      string
+	Truncated bool
+}
+
+// Mask replaces emails, card numbers, SSNs, JWTs, and password, authorization,
+// and token values. It does not truncate.
+func Mask(s string) string {
+	s = reEmail.ReplaceAllString(s, "[email]")
+	s = reJWT.ReplaceAllString(s, "[jwt]")
+	s = reSSN.ReplaceAllString(s, "[ssn]")
+	s = reCard.ReplaceAllString(s, "[card]")
+	s = reJSONSecret.ReplaceAllString(s, `"$1":"[redacted]"`)
+	s = reKVSecret.ReplaceAllString(s, `$1=[redacted]`)
+	return s
+}
+
+// Prepare masks s and truncates only when the masked text is over MaxPayloadBytes.
+func Prepare(s string) Side {
+	masked := Mask(s)
+	if len(masked) <= MaxPayloadBytes {
+		return Side{Text: masked}
+	}
+	return Side{Text: cutBytes(masked, MaxPayloadBytes), Truncated: true}
+}
+
+func cutBytes(s string, n int) string {
+	if n >= len(s) {
+		return s
+	}
+	if n <= 0 {
+		return ""
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// FieldValue returns the first non-empty meta value for keys, case-insensitively.
+func FieldValue(meta map[string]string, keys []string) string {
+	if len(meta) == 0 {
+		return ""
+	}
+	lower := make(map[string]string, len(meta))
+	for k, v := range meta {
+		lower[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	for _, k := range keys {
+		if v := strings.TrimSpace(lower[strings.ToLower(k)]); v != "" {
+			return v
+		}
+	}
+	return ""
+}
 
 var sqlKW = []string{"union select", "insert into", "drop table", "or 1=1", "sleep(", "benchmark("}
 var xssKW = []string{"<script", "javascript:", "onerror=", "onload="}

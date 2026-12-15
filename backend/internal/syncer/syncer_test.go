@@ -147,3 +147,61 @@ func TestRunStartsAtSyncFromNotNow(t *testing.T) {
 		t.Fatalf("window.From=%v want %v (must not default to now)", gotFrom, origin)
 	}
 }
+
+func TestRunWindowDoesNotMoveSyncCheckpoint(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "darkflare.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	app, err := st.CreateApplication(store.Application{Name: "edge", Type: "web_server"}, store.Connector{Type: "file", LogSource: "/tmp/x.log"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, p, _, err := st.SaveParserArtifacts(app.ID, "Line ::= [a-z]+", "package p", 99, []string{"abc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveExtractor(app.ID, store.Extractor{ParserID: p.ID, Mapping: map[string]string{"word": "Line"}, Code: "x", Source: "generator"}); err != nil {
+		t.Fatal(err)
+	}
+	origin := time.Date(2015, 5, 17, 8, 0, 0, 0, time.UTC)
+	if err := st.SetSyncOrigin(app.ID, &origin); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2015, 5, 17, 11, 0, 0, 0, time.UTC)
+	r := &Runner{
+		Store: st,
+		Sink:  &memSink{},
+		Read: func(context.Context, store.Connector, connectors.Window) ([]connectors.Record, error) {
+			return []connectors.Record{{Timestamp: t0, Line: "abc", Offset: 1}}, nil
+		},
+	}
+	res, err := r.RunWindow(context.Background(), app.ID, t0.Add(-time.Minute), t0.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Lines != 1 {
+		t.Fatalf("%+v", res)
+	}
+	job, err := st.GetSyncJob(app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !job.LastCheckpoint.Ts.IsZero() || job.LastCheckpoint.Offset != 0 {
+		t.Fatalf("sync checkpoint changed: %+v", job.LastCheckpoint)
+	}
+	if job.SyncFrom == nil || !job.SyncFrom.Equal(origin) {
+		t.Fatalf("sync origin changed: %+v", job.SyncFrom)
+	}
+	extracted, err := r.ExtractRecords(context.Background(), app.ID, t0.Add(-time.Minute), t0.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(extracted) != 1 || extracted[0].EventID != analytics.EventID(app.ID, t0, "abc") || extracted[0].Meta["word"] != "abc" {
+		t.Fatalf("%+v", extracted)
+	}
+}
