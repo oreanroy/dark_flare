@@ -299,6 +299,7 @@ input, select {
   font-family: "IBM Plex Mono", monospace;
 }
 .row { display: flex; gap: 10px; flex-wrap: wrap; }
+.seg { display: flex; gap: 8px; flex-wrap: wrap; }
 .field-row { display: flex; gap: 8px; align-items: center; }
 .field-row input { flex: 1; min-width: 0; }
 .steps {

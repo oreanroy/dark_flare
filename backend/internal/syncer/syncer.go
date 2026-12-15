@@ -68,6 +68,10 @@ func (r *Runner) Run(ctx context.Context, appID string, ck store.Checkpoint) (Re
 	if err != nil {
 		return out, err
 	}
+	conn, err = r.Store.MaterializeConnector(conn)
+	if err != nil {
+		return out, err
+	}
 	grammar, err := r.Store.GetGrammar(app.ActiveGrammarID)
 	if err != nil {
 		return out, err

@@ -83,6 +83,10 @@ func configJSON(conn store.Connector) (json.RawMessage, error) {
 		if _, ok := cfg["url"]; !ok && conn.LogSource != "" {
 			cfg["url"] = conn.LogSource
 		}
+	case "grafana_mcp":
+		if _, ok := cfg["dashboard_uid"]; !ok && conn.LogSource != "" {
+			cfg["dashboard_uid"] = conn.LogSource
+		}
 	default:
 		if _, ok := cfg["dsn"]; !ok && conn.LogSource != "" {
 			cfg["dsn"] = conn.LogSource

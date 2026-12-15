@@ -18,6 +18,11 @@ async function request(path, options = {}) {
 
 export const api = {
   catalog: () => request("/api/v1/catalog"),
+  listGrafanaTokens: () => request("/api/v1/grafana/tokens"),
+  createGrafanaToken: (body) =>
+    request("/api/v1/grafana/tokens", { method: "POST", body: JSON.stringify(body) }),
+  grafanaDashboards: (body) =>
+    request("/api/v1/grafana/dashboards", { method: "POST", body: JSON.stringify(body) }),
   listApplications: () => request("/api/v1/applications"),
   getApplication: (id) => request(`/api/v1/applications/${id}`),
   createApplication: (body) =>

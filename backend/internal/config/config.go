@@ -7,14 +7,15 @@ import (
 )
 
 type Config struct {
-	Port          string
-	DatabasePath  string
-	GroqAPIKey    string
-	GroqModel     string
-	GroqBaseURL   string
-	PromptsDir    string
-	RedisURL      string
-	ClickHouseDSN string
+	Port               string
+	DatabasePath       string
+	GroqAPIKey         string
+	GroqModel          string
+	GroqBaseURL        string
+	PromptsDir         string
+	RedisURL           string
+	ClickHouseDSN      string
+	TokenEncryptionKey string
 }
 
 func FromEnv() Config {
@@ -24,14 +25,15 @@ func FromEnv() Config {
 		prompts = defaultPromptsDir()
 	}
 	return Config{
-		Port:          env("PORT", "8080"),
-		DatabasePath:  env("DATABASE_PATH", "./data/darkflare.db"),
-		GroqAPIKey:    firstEnv("GPT_OSS_API_KEY", "GROQ_API_KEY"),
-		GroqModel:     env("GROQ_MODEL", "openai/gpt-oss-120b"),
-		GroqBaseURL:   env("GROQ_BASE_URL", ""),
-		PromptsDir:    prompts,
-		RedisURL:      env("REDIS_URL", "redis://127.0.0.1:6379"),
-		ClickHouseDSN: env("CLICKHOUSE_DSN", ""),
+		Port:               env("PORT", "8080"),
+		DatabasePath:       env("DATABASE_PATH", "./data/darkflare.db"),
+		GroqAPIKey:         firstEnv("GPT_OSS_API_KEY", "GROQ_API_KEY"),
+		GroqModel:          env("GROQ_MODEL", "openai/gpt-oss-120b"),
+		GroqBaseURL:        env("GROQ_BASE_URL", ""),
+		PromptsDir:         prompts,
+		RedisURL:           env("REDIS_URL", "redis://127.0.0.1:6379"),
+		ClickHouseDSN:      env("CLICKHOUSE_DSN", ""),
+		TokenEncryptionKey: env("TOKEN_ENCRYPTION_KEY", ""),
 	}
 }
 

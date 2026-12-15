@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/darkflare/backend/internal/secret"
 	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )
 
 type Store struct {
-	db *sql.DB
+	db  *sql.DB
+	box *secret.Box
 }
 
 func Open(path string) (*Store, error) {
@@ -37,6 +39,13 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+// SetBox installs the cipher used for Grafana MCP tokens.
+func (s *Store) SetBox(box *secret.Box) {
+	if s != nil {
+		s.box = box
+	}
 }
 
 type Parser struct {

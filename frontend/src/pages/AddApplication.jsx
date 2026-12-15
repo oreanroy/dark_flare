@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
 import ExtractorEditor from "../components/ExtractorEditor.jsx";
+import GrafanaSource from "../components/GrafanaSource.jsx";
 
 const STEPS = ["Identity", "Connector", "Sample", "Parser"];
 
@@ -19,6 +20,13 @@ export default function AddApplication() {
   const [apiKey, setApiKey] = useState("");
   const [logSource, setLogSource] = useState("");
   const [fields, setFields] = useState({});
+  const [grafana, setGrafana] = useState({
+    tokenId: "",
+    dashboardUid: "",
+    dashboardTitle: "",
+    mcpUrl: "",
+    grafanaUrl: "",
+  });
   const [from, setFrom] = useState("");
   const [useNow, setUseNow] = useState(true);
   const [app, setApp] = useState(null);
@@ -43,6 +51,17 @@ export default function AddApplication() {
   );
 
   function connectorPayload() {
+    if (connectorType === "grafana_mcp") {
+      return {
+        type: "grafana_mcp",
+        log_source: grafana.dashboardUid,
+        token_id: grafana.tokenId,
+        dashboard_uid: grafana.dashboardUid,
+        dashboard_title: grafana.dashboardTitle,
+        mcp_url: grafana.mcpUrl,
+        grafana_url: grafana.grafanaUrl,
+      };
+    }
     const extra = { ...fields };
     if (connectorType === "file" && logSource && !extra.path) extra.path = logSource;
     return {
@@ -186,6 +205,7 @@ export default function AddApplication() {
               onChange={(e) => {
                 setConnectorType(e.target.value);
                 setFields({});
+                setGrafana({ tokenId: "", dashboardUid: "", dashboardTitle: "", mcpUrl: "", grafanaUrl: "" });
               }}
             >
               {catalog.connectors.map((c) => (
@@ -195,6 +215,10 @@ export default function AddApplication() {
               ))}
             </select>
           </label>
+          {connectorType === "grafana_mcp" ? (
+            <GrafanaSource value={grafana} onChange={setGrafana} disabled={!!busy} />
+          ) : (
+            <>
           <label>
             Username
             <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
@@ -215,7 +239,9 @@ export default function AddApplication() {
               placeholder="path, topic, DSN, or URL"
             />
           </label>
-          {connector?.fields?.map((f) => (
+            </>
+          )}
+          {connectorType !== "grafana_mcp" && connector?.fields?.map((f) => (
             <label key={f.name}>
               {f.label}
               <input
@@ -229,7 +255,11 @@ export default function AddApplication() {
             <button className="btn" type="button" onClick={() => setStep(0)}>
               Back
             </button>
-            <button className="btn primary" type="submit" disabled={!!busy}>
+            <button
+              className="btn primary"
+              type="submit"
+              disabled={!!busy || (connectorType === "grafana_mcp" && !grafana.dashboardUid)}
+            >
               Save and sample
             </button>
           </div>

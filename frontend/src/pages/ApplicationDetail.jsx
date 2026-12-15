@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
 import ExtractorEditor from "../components/ExtractorEditor.jsx";
 import LogSyncPanel from "../components/LogSyncPanel.jsx";
+import GrafanaSource from "../components/GrafanaSource.jsx";
 
 function configObject(config) {
   if (!config) return {};
@@ -39,6 +40,13 @@ export default function ApplicationDetail() {
   const [apiKey, setApiKey] = useState("");
   const [logSource, setLogSource] = useState("");
   const [fields, setFields] = useState({});
+  const [grafana, setGrafana] = useState({
+    tokenId: "",
+    dashboardUid: "",
+    dashboardTitle: "",
+    mcpUrl: "",
+    grafanaUrl: "",
+  });
   const [hasPassword, setHasPassword] = useState(false);
   const [hasAPIKey, setHasAPIKey] = useState(false);
   const [from, setFrom] = useState("");
@@ -105,11 +113,29 @@ export default function ApplicationDetail() {
     setApiKey("");
     setLogSource(current?.log_source || "");
     setFields(nextFields);
+    setGrafana({
+      tokenId: cfg.token_id || "",
+      dashboardUid: cfg.dashboard_uid || current?.log_source || "",
+      dashboardTitle: cfg.dashboard_title || "",
+      mcpUrl: cfg.mcp_url || "",
+      grafanaUrl: cfg.grafana_url || "",
+    });
     setHasPassword(!!current?.has_password);
     setHasAPIKey(!!current?.has_api_key);
   }
 
   function connectorPayload() {
+    if (connectorType === "grafana_mcp") {
+      return {
+        type: "grafana_mcp",
+        log_source: grafana.dashboardUid,
+        token_id: grafana.tokenId,
+        dashboard_uid: grafana.dashboardUid,
+        dashboard_title: grafana.dashboardTitle,
+        mcp_url: grafana.mcpUrl,
+        grafana_url: grafana.grafanaUrl,
+      };
+    }
     const extra = {};
     for (const [key, value] of Object.entries(fields)) {
       if (value) extra[key] = value;
@@ -288,6 +314,7 @@ export default function ApplicationDetail() {
                     onChange={(e) => {
                       setConnectorType(e.target.value);
                       setFields({});
+                      setGrafana({ tokenId: "", dashboardUid: "", dashboardTitle: "", mcpUrl: "", grafanaUrl: "" });
                     }}
                   >
                     {(catalog.connectors || []).map((item) => (
@@ -300,6 +327,10 @@ export default function ApplicationDetail() {
                     )}
                   </select>
                 </label>
+                {connectorType === "grafana_mcp" ? (
+                  <GrafanaSource value={grafana} onChange={setGrafana} disabled={!!busy} />
+                ) : (
+                  <>
                 <label>
                   Username
                   <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
@@ -322,7 +353,9 @@ export default function ApplicationDetail() {
                     placeholder="path, topic, DSN, or URL"
                   />
                 </label>
-                {connector?.fields?.map((field) => (
+                  </>
+                )}
+                {connectorType !== "grafana_mcp" && connector?.fields?.map((field) => (
                   <label key={field.name}>
                     {field.label}
                     <input
@@ -332,7 +365,11 @@ export default function ApplicationDetail() {
                     />
                   </label>
                 ))}
-                <button className="btn primary" type="submit" disabled={!!busy}>
+                <button
+                  className="btn primary"
+                  type="submit"
+                  disabled={!!busy || (connectorType === "grafana_mcp" && (!grafana.tokenId || !grafana.dashboardUid))}
+                >
                   Save connector
                 </button>
               </form>

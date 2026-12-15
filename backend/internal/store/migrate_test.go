@@ -50,6 +50,7 @@ func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 		"application_rules",
 		"analyse_jobs",
 		"security_incidents",
+		"grafana_tokens",
 	}
 	for _, table := range want {
 		var name string

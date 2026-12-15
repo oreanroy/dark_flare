@@ -13,6 +13,7 @@ import (
 	"github.com/darkflare/backend/internal/config"
 	"github.com/darkflare/backend/internal/detect"
 	"github.com/darkflare/backend/internal/pipeline"
+	"github.com/darkflare/backend/internal/secret"
 	"github.com/darkflare/backend/internal/store"
 	"github.com/darkflare/backend/internal/syncer"
 	"github.com/hibiken/asynq"
@@ -48,6 +49,11 @@ func main() {
 	if err := st.Migrate(); err != nil {
 		log.Fatalf("migrate database: %v", err)
 	}
+	box, err := secret.Load(cfg.TokenEncryptionKey, cfg.DatabasePath)
+	if err != nil {
+		log.Fatalf("token encryption: %v", err)
+	}
+	st.SetBox(box)
 
 	ch, err := analytics.Open(cfg.ClickHouseDSN)
 	if err != nil {

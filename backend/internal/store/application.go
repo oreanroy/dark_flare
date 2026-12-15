@@ -50,7 +50,30 @@ func (c Connector) Public() Connector {
 	out.HasAPIKey = out.APIKey != ""
 	out.Password = ""
 	out.APIKey = ""
+	out.Config = redactConfig(out.Config)
 	return out
+}
+
+func redactConfig(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return raw
+	}
+	_, hasToken := m["token"]
+	_, hasService := m["service_account_token"]
+	if !hasToken && !hasService {
+		return raw
+	}
+	delete(m, "token")
+	delete(m, "service_account_token")
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return b
 }
 
 func (s *Store) ListApplications() ([]Application, error) {
