@@ -154,6 +154,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.Connector = &pub
 	}
 
+	if _, err := tx.Exec(`
+INSERT INTO analyse_jobs (id, application_id, frequency)
+SELECT ?, ?, ?
+WHERE NOT EXISTS (SELECT 1 FROM analyse_jobs WHERE application_id = ?)`,
+		newID(), a.ID, DefaultAnalyseFrequency, a.ID,
+	); err != nil {
+		return Application{}, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return Application{}, err
 	}

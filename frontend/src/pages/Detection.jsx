@@ -2,11 +2,31 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
 
+const MIN_FREQ_MINUTES = 5;
+const MAX_FREQ_MINUTES = 24 * 60;
+const DEFAULT_FREQ_MINUTES = MIN_FREQ_MINUTES;
+
 function formatStamp(iso) {
   if (!iso) return "Never";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function secondsToMinutes(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return DEFAULT_FREQ_MINUTES;
+  return Math.min(MAX_FREQ_MINUTES, Math.max(MIN_FREQ_MINUTES, Math.round(seconds / 60)));
+}
+
+function checkpointStamp(raw) {
+  if (!raw) return null;
+  if (typeof raw === "object" && raw.ts) return raw.ts;
+  try {
+    const o = JSON.parse(raw);
+    return o.ts || null;
+  } catch {
+    return raw;
+  }
 }
 
 function Sev({ value }) {
@@ -77,17 +97,23 @@ export default function Detection() {
   const [app, setApp] = useState(null);
   const [builtin, setBuiltin] = useState([]);
   const [extra, setExtra] = useState([]);
+  const [incidents, setIncidents] = useState([]);
+  const [incidentFilter, setIncidentFilter] = useState("open");
+  const [selectedIncident, setSelectedIncident] = useState(null);
   const [findings, setFindings] = useState([]);
+  const [analyse, setAnalyse] = useState(null);
+  const [frequency, setFrequency] = useState(DEFAULT_FREQ_MINUTES);
   const [lastScan, setLastScan] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   async function load() {
-    const [appRes, rulesRes, findingsRes] = await Promise.allSettled([
+    const [appRes, rulesRes, analyseRes, incidentsRes] = await Promise.allSettled([
       api.getApplication(id),
       api.getRules(id),
-      api.listFindings(id),
+      api.getAnalyse(id),
+      api.listIncidents(id, incidentFilter),
     ]);
     if (appRes.status === "fulfilled") setApp(appRes.value.data);
     if (rulesRes.status === "fulfilled") {
@@ -97,10 +123,15 @@ export default function Detection() {
     } else if (rulesRes.status === "rejected") {
       throw rulesRes.reason;
     }
-    if (findingsRes.status === "fulfilled") {
-      setFindings(findingsRes.value.data || []);
+    if (analyseRes.status === "fulfilled") {
+      const job = analyseRes.value.data;
+      setAnalyse(job);
+      setFrequency(secondsToMinutes(job?.frequency));
+    }
+    if (incidentsRes.status === "fulfilled") {
+      setIncidents(incidentsRes.value.data || []);
     } else {
-      setFindings([]);
+      setIncidents([]);
     }
     if (appRes.status === "rejected" && rulesRes.status === "rejected") {
       throw appRes.reason;
@@ -117,7 +148,23 @@ export default function Detection() {
     return () => {
       cancel = true;
     };
-  }, [id]);
+  }, [id, incidentFilter]);
+
+  useEffect(() => {
+    let cancel = false;
+    const incidentId = selectedIncident?.id;
+    api
+      .listFindings(id, incidentId)
+      .then((res) => {
+        if (!cancel) setFindings(res.data || []);
+      })
+      .catch(() => {
+        if (!cancel) setFindings([]);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [id, selectedIncident]);
 
   const locked = !!busy;
 
@@ -148,9 +195,27 @@ export default function Detection() {
       const res = await api.scanRules(id);
       const data = res.data || {};
       setNotice(
-        `Scan finished. ${data.findings ?? 0} finding${data.findings === 1 ? "" : "s"} from ${data.rules ?? 0} rules.`,
+        `Scan finished. ${data.findings ?? 0} finding${data.findings === 1 ? "" : "s"} from ${data.rules ?? 0} rules, ${data.incidents ?? 0} incident${data.incidents === 1 ? "" : "s"}.`,
       );
+      setSelectedIncident(null);
       await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveFrequency() {
+    setError("");
+    setNotice("");
+    setBusy("Saving analysis frequency…");
+    try {
+      const minutes = Number(frequency);
+      const res = await api.saveAnalyse(id, { frequency: minutes * 60 });
+      setAnalyse(res.data);
+      setFrequency(secondsToMinutes(res.data?.frequency));
+      setNotice("Analysis frequency saved.");
     } catch (e) {
       setError(e.message);
     } finally {
@@ -194,6 +259,58 @@ export default function Detection() {
       {error && <p className="banner error">{error}</p>}
       {notice && <p className="banner ok">{notice}</p>}
       {busy && <p className="banner">{busy}</p>}
+      <section className="panel stack" id="analyse-job">
+        <h2>Analysis job</h2>
+        <p className="dim">
+          How often this application is scanned. The beat checks due jobs every 2 minutes; cadence is
+          5 minutes to 1 day.
+        </p>
+        <div className="sync-stats">
+          <div>
+            <b>Last run</b>
+            <span className="mono">{formatStamp(analyse?.last_run_timestamp || lastScan)}</span>
+          </div>
+          <div>
+            <b>Status</b>
+            <span className={analyse?.locked ? "pill on" : "pill"}>
+              {analyse?.locked ? "running" : "idle"}
+            </span>
+          </div>
+          <div>
+            <b>Checkpoint</b>
+            <span className="mono">{formatStamp(checkpointStamp(analyse?.last_checkpoint))}</span>
+          </div>
+        </div>
+        {analyse?.last_error ? <p className="banner error">{analyse.last_error}</p> : null}
+        <label>
+          Frequency (minutes)
+          <input
+            type="number"
+            min={MIN_FREQ_MINUTES}
+            max={MAX_FREQ_MINUTES}
+            step="1"
+            value={frequency}
+            onChange={(e) => setFrequency(e.target.value)}
+            disabled={locked}
+          />
+        </label>
+        <p className="hint">
+          Between 5 minutes and 1 day ({MAX_FREQ_MINUTES} minutes). Frequency changes do not reset the
+          checkpoint.
+        </p>
+        <button
+          className="btn primary"
+          type="button"
+          onClick={saveFrequency}
+          disabled={
+            locked ||
+            Number(frequency) < MIN_FREQ_MINUTES ||
+            Number(frequency) > MAX_FREQ_MINUTES
+          }
+        >
+          Save analysis settings
+        </button>
+      </section>
       <dl className="summary compact">
         <div>
           <dt>Base pack</dt>
@@ -204,8 +321,8 @@ export default function Detection() {
           <dd>{extra.length}</dd>
         </div>
         <div>
-          <dt>Last scan</dt>
-          <dd>{formatStamp(lastScan)}</dd>
+          <dt>Open incidents</dt>
+          <dd>{incidentFilter === "open" ? incidents.length : "—"}</dd>
         </div>
         <div>
           <dt>Findings shown</dt>
@@ -213,40 +330,106 @@ export default function Detection() {
         </div>
       </dl>
       <section className="panel stack">
-        <h2>Findings</h2>
-        {findings.length === 0 ? (
-          <p className="dim">No findings yet. Sync logs, then run a scan.</p>
+        <div className="detect-hero">
+          <h2>Incidents</h2>
+          <label className="check">
+            Status
+            <select
+              value={incidentFilter}
+              onChange={(e) => {
+                setIncidentFilter(e.target.value);
+                setSelectedIncident(null);
+              }}
+              disabled={locked}
+            >
+              <option value="open">Open</option>
+              <option value="closed">Closed</option>
+              <option value="all">All</option>
+            </select>
+          </label>
+        </div>
+        {incidents.length === 0 ? (
+          <p className="dim">No incidents yet. Sync logs, then wait for the analysis job or run a scan.</p>
         ) : (
-          <>
-            <p className="hint">Latest {findings.length} findings, newest first.</p>
-            <div className="extract-table-wrap detect-table findings-table">
-              <table className="extract-table">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Rule</th>
-                    <th>Severity</th>
-                    <th>Evidence</th>
+          <div className="extract-table-wrap detect-table findings-table">
+            <table className="extract-table">
+              <thead>
+                <tr>
+                  <th>Campaign</th>
+                  <th>Actor</th>
+                  <th>Severity</th>
+                  <th>First seen</th>
+                  <th>Last seen</th>
+                  <th>Findings</th>
+                </tr>
+              </thead>
+              <tbody>
+                {incidents.map((inc) => (
+                  <tr
+                    key={inc.id}
+                    className={selectedIncident?.id === inc.id ? "is-selected" : ""}
+                    onClick={() => setSelectedIncident(inc)}
+                  >
+                    <td>
+                      {inc.rule_name}
+                      <div className="dim">{inc.status}</div>
+                    </td>
+                    <td className="mono">{inc.group_key || "—"}</td>
+                    <td>
+                      <Sev value={inc.severity} />
+                    </td>
+                    <td className="dim">{formatStamp(inc.first_seen)}</td>
+                    <td className="dim">{formatStamp(inc.last_seen)}</td>
+                    <td>{inc.finding_count}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {findings.map((f) => (
-                    <tr key={f.finding_id}>
-                      <td className="dim">{formatStamp(f.ts)}</td>
-                      <td>
-                        {f.rule_name}
-                        <div className="dim">{f.source}</div>
-                      </td>
-                      <td>
-                        <Sev value={f.severity} />
-                      </td>
-                      <td title={f.evidence || ""}>{f.evidence || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="panel stack">
+        <h2>{selectedIncident ? `Findings · ${selectedIncident.rule_name}` : "Findings"}</h2>
+        {selectedIncident ? (
+          <p className="hint">
+            Drill-down for {selectedIncident.group_key || "this campaign"}.{" "}
+            <button className="linkish" type="button" onClick={() => setSelectedIncident(null)}>
+              Show latest findings
+            </button>
+          </p>
+        ) : (
+          <p className="hint">Latest findings, newest first. Select an incident to filter.</p>
+        )}
+        {findings.length === 0 ? (
+          <p className="dim">No findings in this view.</p>
+        ) : (
+          <div className="extract-table-wrap detect-table findings-table">
+            <table className="extract-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Rule</th>
+                  <th>Severity</th>
+                  <th>Evidence</th>
+                </tr>
+              </thead>
+              <tbody>
+                {findings.map((f) => (
+                  <tr key={f.finding_id}>
+                    <td className="dim">{formatStamp(f.ts)}</td>
+                    <td>
+                      {f.rule_name}
+                      <div className="dim">{f.source}</div>
+                    </td>
+                    <td>
+                      <Sev value={f.severity} />
+                    </td>
+                    <td title={f.evidence || ""}>{f.evidence || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
       <div className="detect-split">

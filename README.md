@@ -26,7 +26,7 @@ An opensource SIEM (security information and event management) software.
 
 ![Architecture diagram](assets/arch_diagram.png)
 
-[Edit on Excalidraw](https://excalidraw.com/#json=a_JG9EfLqXnQc6BLvGL6N,Po5s1fIIPrzLuIkAtmHIng)
+[Edit on Excalidraw](https://excalidraw.com/#json=zX0xu6o4uRlZ8raxfT_Pb,_Z15hO5i0XThOC4YQiPdqA)
 
 
 ### LLD
@@ -116,10 +116,30 @@ aggregator + analtiycs
   - created_at
   - updated_at
 
-- rule_scans
+- analyse_jobs
+  - id
   - application_id
-  - last_rule_scan_at
-  - last_scanned_ts
+  - frequency (5 minutes .. 1 day)
+  - last_checkpoint
+  - last_run_timestamp
+  - locked_timestamp
+  - locked_by_process_id
+  - last_error
+
+- security_incidents
+  - id
+  - application_id
+  - rule_id
+  - rule_name
+  - severity
+  - kind
+  - source
+  - group_key
+  - status (open | closed)
+  - first_seen
+  - last_seen
+  - finding_count
+  - last_evidence
 
 ========= Analytics DB =============
 
@@ -140,6 +160,8 @@ security_findings
   - source (builtin | llm)
   - kind (match | aggregate)
   - event_id
+  - group_key
+  - incident_id
   - evidence
 
 Base detection packs (in Go under `backend/internal/anomaly_rules`; human-readable catalogs in `anomaly_rules/`):

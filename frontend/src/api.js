@@ -61,6 +61,14 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  getAnalyse: (id) => request(`/api/v1/applications/${id}/analyse`),
+  saveAnalyse: (id, body) =>
+    request(`/api/v1/applications/${id}/analyse`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  listIncidents: (id, status = "open") =>
+    request(`/api/v1/applications/${id}/incidents?status=${encodeURIComponent(status)}`),
   getRules: (id) => request(`/api/v1/applications/${id}/rules`),
   generateRules: (id) =>
     request(`/api/v1/applications/${id}/rules/generate`, {
@@ -77,7 +85,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ enabled }),
     }),
-  listFindings: (id) => request(`/api/v1/applications/${id}/findings`),
+  listFindings: (id, incidentId) => {
+    const q = incidentId ? `?incident_id=${encodeURIComponent(incidentId)}` : "";
+    return request(`/api/v1/applications/${id}/findings${q}`);
+  },
   previewExtractor: (id, body = null) =>
     body
       ? request(`/api/v1/applications/${id}/extractor/preview`, {

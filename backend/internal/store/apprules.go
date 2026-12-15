@@ -1,7 +1,6 @@
 package store
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -38,12 +37,6 @@ func (r ApplicationRule) AsRule() anomaly_rules.Rule {
 		Spec:          r.Spec,
 		ApplicationID: r.ApplicationID,
 	}
-}
-
-type RuleScan struct {
-	ApplicationID  string
-	LastRuleScanAt *time.Time
-	LastScannedTs  *time.Time
 }
 
 func (s *Store) ListApplicationRules(appID string) ([]ApplicationRule, error) {
@@ -131,45 +124,6 @@ func (s *Store) SetApplicationRuleEnabled(id string, enabled bool) (ApplicationR
 	existing.Enabled = enabled
 	existing.UpdatedAt = now()
 	return existing, nil
-}
-
-func (s *Store) GetRuleScan(appID string) (RuleScan, error) {
-	row := s.db.QueryRow(`SELECT application_id, last_rule_scan_at, last_scanned_ts FROM rule_scans WHERE application_id = ?`, appID)
-	var rs RuleScan
-	var lastScan, lastTs sql.NullString
-	if err := row.Scan(&rs.ApplicationID, &lastScan, &lastTs); err != nil {
-		if err == sql.ErrNoRows {
-			return RuleScan{ApplicationID: appID}, nil
-		}
-		return RuleScan{}, err
-	}
-	if lastScan.Valid {
-		t, err := time.Parse(time.RFC3339, lastScan.String)
-		if err == nil {
-			rs.LastRuleScanAt = &t
-		}
-	}
-	if lastTs.Valid {
-		t, err := time.Parse(time.RFC3339Nano, lastTs.String)
-		if err != nil {
-			t, err = time.Parse(time.RFC3339, lastTs.String)
-		}
-		if err == nil {
-			rs.LastScannedTs = &t
-		}
-	}
-	return rs, nil
-}
-
-func (s *Store) SaveRuleScan(appID string, scannedTo time.Time) error {
-	nowTS := now().Format(time.RFC3339)
-	to := scannedTo.UTC().Format(time.RFC3339Nano)
-	_, err := s.db.Exec(`
-INSERT INTO rule_scans (application_id, last_rule_scan_at, last_scanned_ts)
-VALUES (?, ?, ?)
-ON CONFLICT(application_id) DO UPDATE SET last_rule_scan_at = excluded.last_rule_scan_at, last_scanned_ts = excluded.last_scanned_ts`,
-		appID, nowTS, to)
-	return err
 }
 
 func scanAppRule(sc scanner) (ApplicationRule, error) {

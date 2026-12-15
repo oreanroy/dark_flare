@@ -59,10 +59,11 @@ func main() {
 	defer client.Close()
 
 	h := &pipeline.Handler{
-		Store:   st,
-		Sync:    &syncer.Runner{Store: st, Sink: ch},
-		Detect:  &detect.Scanner{Store: st, CH: ch},
-		Enqueue: pipeline.EnqueueSync(client),
+		Store:          st,
+		Sync:           &syncer.Runner{Store: st, Sink: ch},
+		Detect:         &detect.Scanner{Store: st, CH: ch},
+		Enqueue:        pipeline.EnqueueSync(client),
+		EnqueueAnalyse: pipeline.EnqueueAnalyse(client),
 	}
 	runWorker(ctx, redisOpt, h)
 }

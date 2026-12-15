@@ -447,6 +447,20 @@ input, select {
 }
 .detect-table { max-height: 420px; }
 .findings-table { max-height: 480px; }
+.extract-table tr.is-selected td {
+  background: #1c2414;
+  color: var(--phosphor);
+}
+.findings-table tbody tr { cursor: pointer; }
+button.linkish {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--phosphor);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
 @media (max-width: 800px) {
   .detect-jump { flex-direction: column; align-items: stretch; }
   .detect-split { grid-template-columns: 1fr; }

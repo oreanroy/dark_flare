@@ -48,7 +48,8 @@ func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 		"extractors",
 		"sync_jobs",
 		"application_rules",
-		"rule_scans",
+		"analyse_jobs",
+		"security_incidents",
 	}
 	for _, table := range want {
 		var name string
@@ -62,7 +63,7 @@ func TestInitialMigrationCreatesREADMETables(t *testing.T) {
 	if err := st.db.QueryRow(`SELECT COUNT(1) FROM schema_migrations`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n < 9 {
+	if n < 10 {
 		t.Fatalf("schema_migrations=%d", n)
 	}
 	var count int

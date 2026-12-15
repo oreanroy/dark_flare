@@ -20,9 +20,11 @@ type Scanner struct {
 }
 
 type ScanResult struct {
-	Rules    int `json:"rules"`
-	Findings int `json:"findings"`
-	Skipped  int `json:"skipped"`
+	Rules      int              `json:"rules"`
+	Findings   int              `json:"findings"`
+	Skipped    int              `json:"skipped"`
+	Incidents  int              `json:"incidents"`
+	Checkpoint store.Checkpoint `json:"-"`
 }
 
 func (s *Scanner) ActiveRules(app store.Application) ([]anomaly_rules.Rule, error) {
@@ -41,7 +43,7 @@ func (s *Scanner) ActiveRules(app store.Application) ([]anomaly_rules.Rule, erro
 	return out, nil
 }
 
-func (s *Scanner) Run(ctx context.Context, appID string) (ScanResult, error) {
+func (s *Scanner) Run(ctx context.Context, appID string, ck store.Checkpoint) (ScanResult, error) {
 	var res ScanResult
 	if s == nil || s.Store == nil {
 		return res, fmt.Errorf("scanner store is required")
@@ -61,23 +63,17 @@ func (s *Scanner) Run(ctx context.Context, appID string) (ScanResult, error) {
 	if schema, err := s.Store.GetMetadataSchema(appID); err == nil {
 		allowed = LLMAllowed(schema.Fields)
 	}
-	// Builtin rules may use fields the schema has not listed.
-	// Only constrain LLM extras.
 	minTs, maxTs, n, err := s.CH.EventRange(ctx, app.ID)
 	if err != nil {
 		return res, err
 	}
-	if n == 0 || maxTs.IsZero() {
-		_ = s.Store.SaveRuleScan(appID, time.Now().UTC())
+	from, to, ok := EventWindow(minTs, maxTs, n, ck)
+	if !ok {
 		return res, nil
 	}
-	from := minTs.UTC()
-	to := maxTs.UTC().Add(time.Millisecond)
-	rs, _ := s.Store.GetRuleScan(appID)
-	if rs.LastScannedTs != nil && !rs.LastScannedTs.IsZero() && !rs.LastScannedTs.After(maxTs.UTC()) {
-		from = rs.LastScannedTs.UTC()
-	}
+	res.Checkpoint = store.Checkpoint{Ts: maxTs.UTC()}
 
+	seenInc := map[string]bool{}
 	var findings []analytics.Finding
 	for _, r := range rules {
 		allow := allowed
@@ -91,14 +87,7 @@ func (s *Scanner) Run(ctx context.Context, appID string) (ScanResult, error) {
 			continue
 		}
 		res.Rules++
-		ruleFrom := from
-		if d, err := anomaly_rules.ParseWindow(r.Spec.Window); err == nil && d > 0 {
-			wfrom := to.Add(-d)
-			if wfrom.After(ruleFrom) {
-				ruleFrom = wfrom
-			}
-		}
-		got, err := s.eval(ctx, app.ID, r, compiled, ruleFrom, to)
+		got, err := s.eval(ctx, app.ID, r, compiled, from, to)
 		if err != nil {
 			res.Skipped++
 			log.Printf("eval rule %s: %v", r.Name, err)
@@ -106,12 +95,35 @@ func (s *Scanner) Run(ctx context.Context, appID string) (ScanResult, error) {
 		}
 		findings = append(findings, got...)
 	}
+	for i := range findings {
+		f := &findings[i]
+		id, err := s.Store.AttachIncident(store.IncidentHit{
+			ApplicationID: f.ApplicationID,
+			RuleID:        f.RuleID,
+			RuleName:      f.RuleName,
+			Severity:      f.Severity,
+			Kind:          f.Kind,
+			Source:        f.Source,
+			GroupKey:      f.GroupKey,
+			Evidence:      f.Evidence,
+			Ts:            f.Ts,
+		})
+		if err != nil {
+			log.Printf("incident %s: %v", f.RuleID, err)
+			continue
+		}
+		f.IncidentID = id
+		if !seenInc[id] {
+			seenInc[id] = true
+			res.Incidents++
+		}
+	}
 	if err := s.CH.InsertFindings(ctx, findings); err != nil {
 		return res, err
 	}
 	res.Findings = len(findings)
-	if err := s.Store.SaveRuleScan(appID, maxTs.UTC()); err != nil {
-		return res, err
+	if _, err := s.Store.CloseQuietIncidents(app.ID, maxTs.UTC(), store.IncidentQuiet); err != nil {
+		log.Printf("close quiet incidents %s: %v", app.ID, err)
 	}
 	return res, nil
 }
@@ -123,6 +135,7 @@ func (s *Scanner) eval(ctx context.Context, appID string, r anomaly_rules.Rule, 
 	}
 	defer rows.Close()
 	var out []analytics.Finding
+	rid := ruleID(r)
 	if c.Kind == anomaly_rules.KindAggregate {
 		for rows.Next() {
 			var group string
@@ -132,16 +145,17 @@ func (s *Scanner) eval(ctx context.Context, appID string, r anomaly_rules.Rule, 
 				return nil, err
 			}
 			ev, _ := json.Marshal(map[string]any{"group": group, "count": count})
-			id := analytics.FindingID(appID, r.ID+r.Name, 0, group+"|"+from.Format(time.RFC3339))
+			id := analytics.FindingID(appID, rid, 0, group+"|"+from.Format(time.RFC3339))
 			out = append(out, analytics.Finding{
 				FindingID:     id,
 				Ts:            ts.UTC(),
 				ApplicationID: appID,
-				RuleID:        ruleID(r),
+				RuleID:        rid,
 				RuleName:      r.Name,
 				Severity:      r.Severity,
 				Source:        r.Source,
 				Kind:          r.EffectiveKind(),
+				GroupKey:      group,
 				Evidence:      string(ev),
 			})
 		}
@@ -154,21 +168,42 @@ func (s *Scanner) eval(ctx context.Context, appID string, r anomaly_rules.Rule, 
 		if err := rows.Scan(&eventID, &ts, &fields); err != nil {
 			return nil, err
 		}
-		id := analytics.FindingID(appID, ruleID(r), eventID, "")
+		group := actorKey(fields)
+		if group == "" {
+			group = fmt.Sprintf("event:%d", eventID)
+		}
+		id := analytics.FindingID(appID, rid, eventID, "")
 		out = append(out, analytics.Finding{
 			FindingID:     id,
 			Ts:            ts.UTC(),
 			ApplicationID: appID,
-			RuleID:        ruleID(r),
+			RuleID:        rid,
 			RuleName:      r.Name,
 			Severity:      r.Severity,
 			Source:        r.Source,
 			Kind:          r.EffectiveKind(),
 			EventID:       eventID,
+			GroupKey:      group,
 			Evidence:      clip(fields, 2000),
 		})
 	}
 	return out, rows.Err()
+}
+
+func actorKey(fieldsJSON string) string {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(fieldsJSON), &m); err != nil {
+		return ""
+	}
+	for _, k := range []string{"client_ip", "src_ip", "user", "username", "consumer"} {
+		switch v := m[k].(type) {
+		case string:
+			if strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+	}
+	return ""
 }
 
 func ruleID(r anomaly_rules.Rule) string {

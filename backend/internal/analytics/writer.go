@@ -70,7 +70,7 @@ PARTITION BY toYYYYMM(ts)
 ORDER BY (application_id, ts, event_id)`); err != nil {
 		return err
 	}
-	return w.conn.Exec(ctx, `
+	if err := w.conn.Exec(ctx, `
 CREATE TABLE IF NOT EXISTS security_findings
 (
     finding_id UInt64,
@@ -82,11 +82,18 @@ CREATE TABLE IF NOT EXISTS security_findings
     source LowCardinality(String),
     kind LowCardinality(String),
     event_id UInt64,
+    group_key String DEFAULT '',
+    incident_id String DEFAULT '',
     evidence String
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts)
-ORDER BY (application_id, ts, finding_id)`)
+ORDER BY (application_id, ts, finding_id)`); err != nil {
+		return err
+	}
+	_ = w.conn.Exec(ctx, `ALTER TABLE security_findings ADD COLUMN IF NOT EXISTS group_key String DEFAULT ''`)
+	_ = w.conn.Exec(ctx, `ALTER TABLE security_findings ADD COLUMN IF NOT EXISTS incident_id String DEFAULT ''`)
+	return nil
 }
 
 type Finding struct {
@@ -99,6 +106,8 @@ type Finding struct {
 	Source        string
 	Kind          string
 	EventID       uint64
+	GroupKey      string
+	IncidentID    string
 	Evidence      string
 }
 
@@ -144,7 +153,7 @@ func (w *Writer) InsertFindings(ctx context.Context, findings []Finding) error {
 	if len(findings) == 0 {
 		return nil
 	}
-	batch, err := w.conn.PrepareBatch(ctx, `INSERT INTO security_findings (finding_id, ts, application_id, rule_id, rule_name, severity, source, kind, event_id, evidence)`)
+	batch, err := w.conn.PrepareBatch(ctx, `INSERT INTO security_findings (finding_id, ts, application_id, rule_id, rule_name, severity, source, kind, event_id, group_key, incident_id, evidence)`)
 	if err != nil {
 		return err
 	}
@@ -153,7 +162,7 @@ func (w *Writer) InsertFindings(ctx context.Context, findings []Finding) error {
 		if ts.IsZero() {
 			ts = time.Now().UTC()
 		}
-		if err := batch.Append(f.FindingID, ts.UTC(), f.ApplicationID, f.RuleID, f.RuleName, f.Severity, f.Source, f.Kind, f.EventID, f.Evidence); err != nil {
+		if err := batch.Append(f.FindingID, ts.UTC(), f.ApplicationID, f.RuleID, f.RuleName, f.Severity, f.Source, f.Kind, f.EventID, f.GroupKey, f.IncidentID, f.Evidence); err != nil {
 			return err
 		}
 	}
@@ -181,19 +190,27 @@ func (w *Writer) Query(ctx context.Context, query string, args ...any) (driver.R
 	return w.conn.Query(ctx, query, args...)
 }
 
-func (w *Writer) ListFindings(ctx context.Context, appID string, limit int) ([]Finding, error) {
+func (w *Writer) ListFindings(ctx context.Context, appID, incidentID string, limit int) ([]Finding, error) {
 	if w == nil || w.conn == nil {
 		return nil, fmt.Errorf("clickhouse writer is not configured")
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := w.conn.Query(ctx, `
-SELECT finding_id, ts, application_id, rule_id, rule_name, severity, source, kind, event_id, evidence
+	q := `
+SELECT finding_id, ts, application_id, rule_id, rule_name, severity, source, kind, event_id, group_key, incident_id, evidence
 FROM security_findings
-WHERE application_id = ?
+WHERE application_id = ?`
+	args := []any{appID}
+	if incidentID != "" {
+		q += ` AND incident_id = ?`
+		args = append(args, incidentID)
+	}
+	q += `
 ORDER BY ts DESC
-LIMIT ?`, appID, limit)
+LIMIT ?`
+	args = append(args, limit)
+	rows, err := w.conn.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +218,7 @@ LIMIT ?`, appID, limit)
 	var out []Finding
 	for rows.Next() {
 		var f Finding
-		if err := rows.Scan(&f.FindingID, &f.Ts, &f.ApplicationID, &f.RuleID, &f.RuleName, &f.Severity, &f.Source, &f.Kind, &f.EventID, &f.Evidence); err != nil {
+		if err := rows.Scan(&f.FindingID, &f.Ts, &f.ApplicationID, &f.RuleID, &f.RuleName, &f.Severity, &f.Source, &f.Kind, &f.EventID, &f.GroupKey, &f.IncidentID, &f.Evidence); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

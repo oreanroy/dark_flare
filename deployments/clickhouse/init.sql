@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS darkflare.security_findings
     source LowCardinality(String),
     kind LowCardinality(String),
     event_id UInt64,
+    group_key String DEFAULT '',
+    incident_id String DEFAULT '',
     evidence String
 )
 ENGINE = ReplacingMergeTree

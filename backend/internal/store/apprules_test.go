@@ -58,11 +58,4 @@ func TestReplaceApplicationRules(t *testing.T) {
 	if len(list) != 0 {
 		t.Fatalf("%+v", list)
 	}
-	if err := st.SaveRuleScan(app.ID, now()); err != nil {
-		t.Fatal(err)
-	}
-	scan, err := st.GetRuleScan(app.ID)
-	if err != nil || scan.LastRuleScanAt == nil || scan.LastScannedTs == nil {
-		t.Fatalf("%+v %v", scan, err)
-	}
 }
