@@ -2,6 +2,12 @@
 
 A SIEM (security information and event management) software.
 
+## Demo
+
+![Dark Flare demo](assets/demo.gif)
+
+The same walkthrough as a video: [demo.mov](assets/demo.mov).
+
 ## Features
 
 - **Plug data sources**
