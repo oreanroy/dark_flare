@@ -134,6 +134,58 @@ func TestSearchDashboards(t *testing.T) {
 	}
 }
 
+func TestOpenWithoutToken(t *testing.T) {
+	var sawToken bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Grafana-Service-Account-Token") != "" {
+			sawToken = true
+		}
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(body, &req)
+		if req.Method != "tools/call" {
+			if req.Method == "notifications/initialized" {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			writeResult(w, map[string]any{"ok": true})
+			return
+		}
+		if req.Params.Name == "query_loki_logs" {
+			writeTool(w, map[string]any{
+				"data": []map[string]any{{"timestamp": "2015-05-17T09:05:01Z", "line": "GET /login"}},
+			})
+			return
+		}
+		writeTool(w, []map[string]any{{
+			"title":          "Nginx",
+			"query":          `{job="nginx"}`,
+			"datasource":     map[string]any{"uid": "loki-1", "type": "loki"},
+			"processedQuery": `{job="nginx"}`,
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	c, err := Open(mustJSON(t, Config{MCPURL: srv.URL, DashboardUID: "edge"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs, err := c.Read(context.Background(), connectors.Window{
+		From: time.Date(2015, 5, 17, 9, 0, 0, 0, time.UTC),
+		To:   time.Date(2015, 5, 17, 10, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sawToken || len(recs) != 1 {
+		t.Fatalf("token header %v recs %+v", sawToken, recs)
+	}
+}
+
 func TestDashboardWithoutLokiPanels(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

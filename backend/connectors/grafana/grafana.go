@@ -46,9 +46,6 @@ func Open(raw json.RawMessage) (connectors.Connector, error) {
 	if strings.TrimSpace(cfg.MCPURL) == "" {
 		return nil, fmt.Errorf("grafana mcp: url is required")
 	}
-	if strings.TrimSpace(cfg.Token) == "" {
-		return nil, fmt.Errorf("grafana mcp: token is required")
-	}
 	if strings.TrimSpace(cfg.DashboardUID) == "" {
 		return nil, fmt.Errorf("grafana mcp: dashboard uid is required")
 	}
@@ -73,8 +70,8 @@ func (c *Connector) Read(ctx context.Context, window connectors.Window) ([]conne
 
 // SearchDashboards lists dashboards through the Grafana MCP search_dashboards tool.
 func SearchDashboards(ctx context.Context, cfg Config, query string) ([]Dashboard, error) {
-	if strings.TrimSpace(cfg.MCPURL) == "" || strings.TrimSpace(cfg.Token) == "" {
-		return nil, fmt.Errorf("grafana mcp: url and token are required")
+	if strings.TrimSpace(cfg.MCPURL) == "" {
+		return nil, fmt.Errorf("grafana mcp: url is required")
 	}
 	client := newCallClient(cfg)
 	var out []Dashboard

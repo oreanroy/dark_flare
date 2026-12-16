@@ -121,19 +121,23 @@ func (s *Store) MaterializeConnector(c Connector) (Connector, error) {
 	}
 	tokenID, _ := cfg["token_id"].(string)
 	tokenID = strings.TrimSpace(tokenID)
-	if tokenID == "" {
-		return Connector{}, fmt.Errorf("grafana connector is missing a token")
+	if tokenID != "" {
+		tok, err := s.GetGrafanaToken(tokenID)
+		if err != nil {
+			return Connector{}, err
+		}
+		if strings.TrimSpace(tok.Token) != "" {
+			cfg["token"] = tok.Token
+		}
+		if strings.TrimSpace(strOf(cfg["mcp_url"])) == "" {
+			cfg["mcp_url"] = tok.MCPURL
+		}
+		if strings.TrimSpace(strOf(cfg["grafana_url"])) == "" {
+			cfg["grafana_url"] = tok.GrafanaURL
+		}
 	}
-	tok, err := s.GetGrafanaToken(tokenID)
-	if err != nil {
-		return Connector{}, err
-	}
-	cfg["token"] = tok.Token
 	if strings.TrimSpace(strOf(cfg["mcp_url"])) == "" {
-		cfg["mcp_url"] = tok.MCPURL
-	}
-	if strings.TrimSpace(strOf(cfg["grafana_url"])) == "" {
-		cfg["grafana_url"] = tok.GrafanaURL
+		return Connector{}, fmt.Errorf("grafana connector is missing an mcp url")
 	}
 	if strings.TrimSpace(strOf(cfg["dashboard_uid"])) == "" && c.LogSource != "" {
 		cfg["dashboard_uid"] = c.LogSource

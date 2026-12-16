@@ -90,9 +90,6 @@ func (c *callClient) post(ctx context.Context, payload any) ([]byte, http.Header
 			return nil, nil, fmt.Errorf("grafana mcp: %w", err)
 		}
 	}
-	if strings.TrimSpace(c.cfg.Token) == "" {
-		return nil, nil, fmt.Errorf("grafana mcp: token is required")
-	}
 	buf, err := json.Marshal(payload)
 	if err != nil {
 		return nil, nil, err
@@ -104,7 +101,9 @@ func (c *callClient) post(ctx context.Context, payload any) ([]byte, http.Header
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2025-03-26")
-	req.Header.Set("X-Grafana-Service-Account-Token", c.cfg.Token)
+	if token := strings.TrimSpace(c.cfg.Token); token != "" {
+		req.Header.Set("X-Grafana-Service-Account-Token", token)
+	}
 	if c.cfg.GrafanaURL != "" {
 		req.Header.Set("X-Grafana-URL", c.cfg.GrafanaURL)
 	}

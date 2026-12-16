@@ -139,7 +139,7 @@ export default function ApplicationDetail() {
 
   function connectorPayload() {
     if (connectorType === "grafana_mcp") {
-      return {
+      const body = {
         type: "grafana_mcp",
         log_source: grafana.dashboardUid,
         token_id: grafana.tokenId,
@@ -148,6 +148,8 @@ export default function ApplicationDetail() {
         mcp_url: grafana.mcpUrl,
         grafana_url: grafana.grafanaUrl,
       };
+      if (grafana.token) body.token = grafana.token;
+      return body;
     }
     const extra = {};
     for (const [key, value] of Object.entries(fields)) {
@@ -379,7 +381,7 @@ export default function ApplicationDetail() {
                 <button
                   className="btn primary"
                   type="submit"
-                  disabled={!!busy || (connectorType === "grafana_mcp" && (!grafana.tokenId || !grafana.dashboardUid))}
+                  disabled={!!busy || (connectorType === "grafana_mcp" && !grafana.dashboardUid)}
                 >
                   Save connector
                 </button>

@@ -54,7 +54,7 @@ export default function AddApplication() {
 
   function connectorPayload() {
     if (connectorType === "grafana_mcp") {
-      return {
+      const body = {
         type: "grafana_mcp",
         log_source: grafana.dashboardUid,
         token_id: grafana.tokenId,
@@ -63,6 +63,8 @@ export default function AddApplication() {
         mcp_url: grafana.mcpUrl,
         grafana_url: grafana.grafanaUrl,
       };
+      if (grafana.token) body.token = grafana.token;
+      return body;
     }
     const extra = { ...fields };
     if (connectorType === "file" && logSource && !extra.path) extra.path = logSource;
