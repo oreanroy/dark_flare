@@ -1,0 +1,58 @@
+log        ::= entry, { newline, entry } ;
+
+entry      ::= ip, space, identity, space, user, space, datetime,
+space,
+               request, space, status, space, size, space, referer,
+space,
+               userAgent ;
+
+ip         ::= octet, ".", octet, ".", octet, ".", octet ;
+octet     ::= digit, { digit } ;      // 0‑255 – no strict range
+needed
+
+identity   ::= word | "-" ;
+user       ::= word | "-" ;
+
+datetime   ::= "[", day, "/", month, "/", year, ":", hour, ":",
+minute, ":",
+               second, " ", timezone, "]" ;
+
+day        ::= digit, digit ;
+month      ::= letter, letter, letter ;
+year       ::= digit, digit, digit, digit ;
+hour       ::= digit, digit ;
+minute     ::= digit, digit ;
+second     ::= digit, digit ;
+timezone   ::= sign, digit, digit, digit, digit ;   // +0000 or -0800
+sign       ::= "+" | "-" ;
+
+request    ::= "\"", method, " ", uri, " ", protocol, "\"" ;
+method     ::= word ;
+uri        ::= path, [ query ] ;
+path       ::= "/", { pathChar } ;
+pathChar   ::= letter | digit | "_" | "-" | "." | "/" | "?" | ":" |
+"%" | "+" ;
+query      ::= "?", { queryChar } ;
+queryChar  ::= letter | digit | "_" | "-" | "." | "/" | ":" | "%" |
+"+" |
+               "=" | "&" | "?" ;
+protocol   ::= word, "/", digit, ".", digit ;
+
+status     ::= digit, digit, digit ;
+size       ::= digit, { digit } | "-" ;
+
+referer    ::= "\"", ( "-" | refString ), "\"" ;
+refString ::= { refChar } ;
+refChar   ::= "!" ... "#" | "$" ... "~" ;  // printable, excluding
+double quote
+
+userAgent  ::= "\"", { uaChar }, "\"" ;
+uaChar    ::= "!" ... "#" | "$" ... "~" ;   // printable, excluding
+double quote
+
+newline    ::= "\n" | "\r\n" ;
+space      ::= " " ;
+
+word       ::= letter, { letter | digit | "_" } ;
+letter     ::= "A" ... "Z" | "a" ... "z" ;
+digit      ::= "0" ... "9" ;

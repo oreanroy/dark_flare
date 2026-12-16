@@ -1,0 +1,29 @@
+LogLine ::= IP SP "-" SP "-" SP "[" DateTime "]" SP "\"" Method SP Path SP "HTTP/1.1\"" SP Status SP Size SP "\"-\"" SP "\"" UserAgent "\""
+
+IP ::= Octet "." Octet "." Octet "." Octet
+Octet ::= Digit Digit? Digit?
+Digit ::= [0-9]
+
+Method ::= Token
+Token ::= [A-Z] [A-Z]*
+
+Path ::= "/" PathChar*
+PathChar ::= [^" ]
+
+Status ::= Digit Digit Digit
+Size ::= Digit+
+
+UserAgent ::= UAChar*
+UAChar ::= [^"]
+
+DateTime ::= Day "/" Month "/" Year ":" Time SP Timezone
+Day ::= Digit Digit?
+Month ::= [A-Za-z] [A-Za-z] [A-Za-z]
+Year ::= Digit Digit Digit Digit
+Time ::= Hour ":" Minute ":" Second
+Hour ::= Digit Digit
+Minute ::= Digit Digit
+Second ::= Digit Digit
+Timezone ::= "+" Digit Digit Digit Digit
+
+SP ::= " "

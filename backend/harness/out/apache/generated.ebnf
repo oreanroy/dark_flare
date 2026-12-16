@@ -1,0 +1,27 @@
+LogLine ::= IP SP "-" SP "-" SP "[" Timestamp "]" SP Request SP Status SP Size SP Referer SP UserAgent
+
+IP ::= Octet "." Octet "." Octet "." Octet
+
+Octet ::= DIGIT+
+
+DIGIT ::= [0-9]
+
+SP ::= " "
+
+Timestamp ::= [^\]]+
+
+Request ::= '"' Method SP Path SP Protocol '"'
+
+Method ::= [A-Z]+
+
+Path ::= [^" ]+
+
+Protocol ::= [^"]+
+
+Status ::= DIGIT DIGIT DIGIT
+
+Size ::= DIGIT+ | "-"
+
+Referer ::= '"' ( [^"] )* '"'
+
+UserAgent ::= '"' ( [^"] )* '"'

@@ -1,0 +1,55 @@
+LogLine ::= RemoteHost ' ' Ident ' ' AuthUser ' ' '[' Timestamp ']' ' ' '"' Request '"' ' ' Status ' ' ResponseSize ' ' '"' Referrer '"' ' ' '"' UserAgent '"'
+
+RemoteHost ::= Octet '.' Octet '.' Octet '.' Octet
+
+Octet ::= Digit Digit? Digit?
+
+Ident ::= '-'
+
+AuthUser ::= '-'
+
+Timestamp ::= Day '/' Month '/' Year ':' Hour ':' Minute ':' Second ' ' TimeZone
+
+Day ::= Digit Digit
+
+Month ::= Letter Letter Letter
+
+Year ::= Digit Digit Digit Digit
+
+Hour ::= Digit Digit
+
+Minute ::= Digit Digit
+
+Second ::= Digit Digit
+
+TimeZone ::= ('+' | '-') Digit Digit Digit Digit
+
+Request ::= Method ' ' Path ('?' Query)? ' ' ProtocolVersion
+
+Method ::= 'GET' | 'POST' | 'PUT' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'PATCH' | 'CONNECT' | 'TRACE'
+
+Path ::= '/' PathChar*
+
+Query ::= QueryChar*
+
+ProtocolVersion ::= 'HTTP/' Digit '.' Digit
+
+Status ::= Digit Digit Digit
+
+ResponseSize ::= Digit+ | '-'
+
+Referrer ::= TextChar*
+
+UserAgent ::= TextChar*
+
+Letter ::= [a-zA-Z]
+
+Digit ::= [0-9]
+
+Mark ::= [\-_.~:/#\[\]@!$&'()*+,;=%]
+
+PathChar ::= Letter | Digit | Mark
+
+QueryChar ::= PathChar | '?'
+
+TextChar ::= [^"]

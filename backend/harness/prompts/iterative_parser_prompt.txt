@@ -1,0 +1,7 @@
+failed_parsing = in the grammar {{grammar}} that you generated 
+few of the lines failed parsing. Can you regenerate the grammar.
+
+Failed_parser_generatoin = The grammar that you generated {{grammar}}
+failed parser generation with this error {{error}}. Can you fix the
+issue and return the new grammar. Return just the grammar in W3C EBNF
+format. 

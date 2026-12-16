@@ -1,0 +1,74 @@
+log        = { entry } ;
+
+entry      = ip_address , " " , identity , " " , user_id , " "
+           , "[" , datetime , "]" , " "
+           , request , " "
+           , status , " "
+           , size , " "
+           , quoted_string , " "
+           , quoted_string , "\n" ;
+
+ip_address = digit , "." , digit , "." , digit , "." , digit ;
+digit      = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+
+datetime   = month , " " , day , "," , " " , year , " "
+           , time , " " , timezone ;
+month      = "Jan" | "Feb" | "Mar" | "Apr" | "May" | "Jun"
+           | "Jul" | "Aug" | "Sep" | "Oct" | "Nov" | "Dec" ;
+day        = digit | digit , digit ;
+year       = digit , digit , digit , digit ;
+time       = hour , ":" , minute , ":" , second ;
+hour       = digit , digit ;
+minute     = digit , digit ;
+second     = digit , digit ;
+timezone   = "-" , "0000" | "UTC" ;
+
+identity   = "-" | word ;
+user_id    = "-" | word ;
+word       = letter , { letter | digit | "_" } ;
+letter     = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i"
+           | "j" | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r"
+           | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z"
+           | "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I"
+           | "J" | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R"
+           | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z" ;
+
+request    = method , " " , url , " " , protocol ;
+method     = "GET" | "POST" | "HEAD" | "PUT" | "DELETE"
+           | "CONNECT" | "OPTIONS" | "TRACE" ;
+url        = { unescaped | escaped } ;
+protocol   = "HTTP/" , digit , "." , digit ;
+
+status     = digit , digit , digit ;
+size       = digit , { digit } | "-" ;
+
+quoted_string = "\"" , string , "\"" ;
+string     = { unescaped | escaped } ;
+unescaped  = any_character_except_quote_and_backslash ;
+escaped    = "\"" , any_character ;
+any_character = "!" | "#" | "$" | "%" | "&" | "'" | "(" | ")" | "*"
+              | "+" | "," | "-" | "." | "/" | ":" | ";" | "<"
+              | "=" | ">" | "?" | "@" | "[" | "\\" | "]" | "^"
+              | "_" | "`" | "{" | "|" | "}" | "~" | "0" | "1"
+              | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+              | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h"
+              | "i" | "j" | "k" | "l" | "m" | "n" | "o" | "p"
+              | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x"
+              | "y" | "z" | "A" | "B" | "C" | "D" | "E" | "F"
+              | "G" | "H" | "I" | "J" | "K" | "L" | "M" | "N"
+              | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V"
+              | "W" | "X" | "Y" | "Z" ;
+
+any_character_except_quote_and_backslash =
+      "!" | "#" | "$" | "%" | "&" | "'" | "(" | ")" | "*"
+    | "+" | "," | "-" | "." | "/" | ":" | ";" | "<"
+    | "=" | ">" | "?" | "@" | "[" | "]" | "^"
+    | "_" | "`" | "{" | "|" | "}" | "~" | "0" | "1"
+    | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+    | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h"
+    | "i" | "j" | "k" | "l" | "m" | "n" | "o" | "p"
+    | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x"
+    | "y" | "z" | "A" | "B" | "C" | "D" | "E" | "F"
+    | "G" | "H" | "I" | "J" | "K" | "L" | "M" | "N"
+    | "O" | "P" | "Q" | "R" | "S" | "T" | "U" | "V"
+    | "W" | "X" | "Y" | "Z" ;

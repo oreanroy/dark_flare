@@ -1,0 +1,40 @@
+log_line     = client_ip, SP, ident, SP, auth_user, SP, timestamp, SP,
+               request, SP, status, SP, resp_size, SP, referer, SP, user_agent ;
+
+client_ip    = dec_octet, ".", dec_octet, ".", dec_octet, ".", dec_octet ;
+dec_octet    = digit, [ digit ], [ digit ] ;
+
+ident        = "-" ;
+auth_user    = "-" ;
+
+timestamp    = "[", day, "/", month, "/", year, ":",
+               hour, ":", minute, ":", second, SP, zone, "]" ;
+day          = digit, digit ;
+month        = "Jan" | "Feb" | "Mar" | "Apr" | "May" | "Jun"
+             | "Jul" | "Aug" | "Sep" | "Oct" | "Nov" | "Dec" ;
+year         = digit, digit, digit, digit ;
+hour         = digit, digit ;
+minute       = digit, digit ;
+second       = digit, digit ;
+zone         = ( "+" | "-" ), digit, digit, digit, digit ;
+
+request      = DQUOTE, method, SP, path, SP, http_version, DQUOTE ;
+method       = "GET" | "POST" | "HEAD" | "PUT" | "DELETE" | "OPTIONS" | "PATCH" ;
+path         = path_char, { path_char } ;
+path_char    = ? any octet except SP (0x20) and DQUOTE (0x22) ? ;
+http_version = "HTTP/1.0" | "HTTP/1.1" ;
+
+status       = digit, digit, digit ;
+resp_size    = digit, { digit } | "-" ;
+
+referer      = DQUOTE, ( "-" | ref_value ), DQUOTE ;
+ref_value    = ref_char, { ref_char } ;
+ref_char     = ? any octet except DQUOTE (0x22) ? ;
+
+user_agent   = DQUOTE, ( "-" | ua_value ), DQUOTE ;
+ua_value     = ua_char, { ua_char } ;
+ua_char      = ? any octet except DQUOTE (0x22) ? ;
+
+SP           = " " ;
+DQUOTE       = '"' ;
+digit        = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;

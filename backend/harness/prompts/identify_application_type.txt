@@ -1,0 +1,26 @@
+You are software engineering expert. Please look at some of the 
+at some of the application logs\n
+{{log lines..}} 
+and help me identify what kind of application is this 
+amomg these.
+web server
+    ngnix, apache
+Web application
+    flask, django, spring, 
+database
+    postgres, rds, sqllite, redis
+API gateway
+    kong, tyk
+
+once you have identified it just return the reposne in this 
+format.
+
+{application_type:web_server
+application_sub_type:ngnix}
+
+
+
+open questions:- 
+among web servers do you further want to break down 
+what kind of application that is.
+ngnix, apache, .. or shoudl it come from application user. 
