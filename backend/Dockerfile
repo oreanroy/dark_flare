@@ -2,6 +2,7 @@ FROM golang:1.24-bookworm AS build
 WORKDIR /src
 ENV GOTOOLCHAIN=auto
 COPY go.mod go.sum ./
+COPY harness/tools/go.mod harness/tools/go.mod
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/server ./cmd/server
