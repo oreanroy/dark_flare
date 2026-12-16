@@ -161,11 +161,15 @@ VALUES (?, ?, ?, ?, 1, NULL, NULL, NULL, NULL, ?, ?)`,
 		conn.ApplicationID = a.ID
 		conn.CreatedAt = t
 		conn.UpdatedAt = t
+		stored := conn
+		if err := s.sealConnector(&stored); err != nil {
+			return Application{}, err
+		}
 		if _, err := tx.Exec(`
 INSERT INTO connectors (id, application_id, log_source, user_name, password, type, api_key, config, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			conn.ID, a.ID, conn.LogSource, conn.UserName, conn.Password, conn.Type, conn.APIKey, string(conn.Config),
-			conn.CreatedAt.Format(time.RFC3339), conn.UpdatedAt.Format(time.RFC3339),
+			stored.ID, a.ID, stored.LogSource, stored.UserName, stored.Password, stored.Type, stored.APIKey, string(stored.Config),
+			stored.CreatedAt.Format(time.RFC3339), stored.UpdatedAt.Format(time.RFC3339),
 		); err != nil {
 			return Application{}, err
 		}
@@ -206,6 +210,9 @@ FROM connectors WHERE id = ?`, id).Scan(
 	c.Config = json.RawMessage(cfg)
 	c.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	c.UpdatedAt, _ = time.Parse(time.RFC3339, updated)
+	if err := s.openConnector(&c); err != nil {
+		return Connector{}, err
+	}
 	return c, nil
 }
 
@@ -233,11 +240,15 @@ func (s *Store) UpsertConnector(appID string, incoming Connector) (Application, 
 			return Application{}, err
 		}
 		defer func() { _ = tx.Rollback() }()
+		stored := incoming
+		if err := s.sealConnector(&stored); err != nil {
+			return Application{}, err
+		}
 		if _, err := tx.Exec(`
 INSERT INTO connectors (id, application_id, log_source, user_name, password, type, api_key, config, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			incoming.ID, appID, incoming.LogSource, incoming.UserName, incoming.Password, incoming.Type, incoming.APIKey, string(incoming.Config),
-			incoming.CreatedAt.Format(time.RFC3339), incoming.UpdatedAt.Format(time.RFC3339),
+			stored.ID, appID, stored.LogSource, stored.UserName, stored.Password, stored.Type, stored.APIKey, string(stored.Config),
+			stored.CreatedAt.Format(time.RFC3339), stored.UpdatedAt.Format(time.RFC3339),
 		); err != nil {
 			return Application{}, err
 		}
@@ -260,11 +271,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	if incoming.APIKey == "" {
 		incoming.APIKey = existing.APIKey
 	}
+	stored := incoming
+	if err := s.sealConnector(&stored); err != nil {
+		return Application{}, err
+	}
 	if _, err := s.db.Exec(`
 UPDATE connectors
 SET log_source = ?, user_name = ?, password = ?, type = ?, api_key = ?, config = ?, updated_at = ?
 WHERE id = ?`,
-		incoming.LogSource, incoming.UserName, incoming.Password, incoming.Type, incoming.APIKey, string(incoming.Config),
+		stored.LogSource, stored.UserName, stored.Password, stored.Type, stored.APIKey, string(stored.Config),
 		t.Format(time.RFC3339), existing.ID,
 	); err != nil {
 		return Application{}, err

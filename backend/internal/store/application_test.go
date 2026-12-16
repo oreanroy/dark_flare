@@ -3,7 +3,10 @@ package store
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/darkflare/backend/internal/secret"
 )
 
 func TestCreateApplicationWithConnector(t *testing.T) {
@@ -13,6 +16,13 @@ func TestCreateApplicationWithConnector(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	if err := st.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	box, err := secret.New([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBox(box); err != nil {
 		t.Fatal(err)
 	}
 
@@ -49,7 +59,16 @@ func TestCreateApplicationWithConnector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if secret.Password != "secret" || secret.APIKey != "gsk_test" {
+	if secret.Password != "secret" || secret.APIKey != "gsk_test" || secret.UserName != "darkflare" {
 		t.Fatalf("%+v", secret)
+	}
+	var storedUser, storedPass, storedKey string
+	if err := st.db.QueryRow(`SELECT user_name, password, api_key FROM connectors WHERE id = ?`, loaded.ConnectorID).Scan(&storedUser, &storedPass, &storedKey); err != nil {
+		t.Fatal(err)
+	}
+	for _, stored := range []string{storedUser, storedPass, storedKey} {
+		if stored == "darkflare" || stored == "secret" || stored == "gsk_test" || !strings.HasPrefix(stored, "enc:v1:") {
+			t.Fatalf("credential stored in plaintext: %q", stored)
+		}
 	}
 }

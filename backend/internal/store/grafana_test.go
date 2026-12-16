@@ -21,7 +21,9 @@ func TestGrafanaTokenEncryptedAndReusable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.SetBox(box)
+	if err := st.SetBox(box); err != nil {
+		t.Fatal(err)
+	}
 
 	saved, err := st.CreateGrafanaToken(GrafanaToken{
 		Name:       "prod",

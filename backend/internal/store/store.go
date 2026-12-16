@@ -41,11 +41,14 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-// SetBox installs the cipher used for Grafana MCP tokens.
-func (s *Store) SetBox(box *secret.Box) {
-	if s != nil {
-		s.box = box
+// SetBox installs the cipher for connector credentials and Grafana tokens.
+// Credentials already stored in plaintext are encrypted before the call returns.
+func (s *Store) SetBox(box *secret.Box) error {
+	if s == nil {
+		return nil
 	}
+	s.box = box
+	return s.encryptStoredCredentials()
 }
 
 type Parser struct {

@@ -55,6 +55,11 @@ func Load(envKey, databasePath string) (*Box, error) {
 	return New(key)
 }
 
+// Sealed reports whether value was produced by Encrypt.
+func (b *Box) Sealed(value string) bool {
+	return strings.HasPrefix(value, prefix)
+}
+
 func (b *Box) Encrypt(plain string) (string, error) {
 	if b == nil || b.gcm == nil {
 		return "", ErrNotConfigured

@@ -53,7 +53,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("token encryption: %v", err)
 	}
-	st.SetBox(box)
+	if err := st.SetBox(box); err != nil {
+		log.Fatalf("encrypt stored credentials: %v", err)
+	}
 
 	ch, err := analytics.Open(cfg.ClickHouseDSN)
 	if err != nil {

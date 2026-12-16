@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+
+	"github.com/darkflare/backend/internal/secret"
 )
 
 func TestSampleRoundTripAndConnectorUpdate(t *testing.T) {
@@ -13,6 +15,13 @@ func TestSampleRoundTripAndConnectorUpdate(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	if err := st.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	box, err := secret.New([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBox(box); err != nil {
 		t.Fatal(err)
 	}
 
