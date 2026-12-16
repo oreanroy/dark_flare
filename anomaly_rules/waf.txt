@@ -11,12 +11,13 @@ ModSecurity engine):
   CRS-933  PHP / RCE paths          -> known-rce-path, sensitive-file
   CRS-941  XSS                      -> xss-probe
   CRS-942  SQLi                     -> sql-injection
-  CRS-943  session / scanner UA     -> scanner-user-agent
+  CRS-943  session / scanner UA     -> scanner-user-agent, bot-user-agent
   CRS-944  Java / log4shell / SSTI  -> log4shell, ssti-probe
   CRS-920  protocol / size          -> large-request
 
 Behavioral (not CRS signatures):
   recon-404-flood, endpoint-enum, auth-failure-burst, error-spike, ssrf-probe,
+  bot-user-agent,
   admin-forced-browse
 
 This is fingerprint + behavior coverage, not a nuclei/CRS rule-for-rule port.

@@ -19,6 +19,7 @@ ssti-probe           high      match       owasp A03:2021  {{  ${  freemarker  j
 crlf-injection       medium    match       owasp A03:2021  %0d%0a  %0a%0d
 sensitive-file       medium    match       owasp A05:2021  .env .git/ .bak .sql phpinfo web.config
 scanner-user-agent   medium    match       owasp A06:2021  sqlmap nuclei httpx katana ffuf dalfox nmap nikto gobuster feroxbuster dirbuster zgrab masscan burp zap artex wpscan
+bot-user-agent       low       match       owasp A06:2021  googlebot bingbot bytespider gptbot claudebot ahrefsbot semrushbot and other crawler UAs
 log4shell            critical  match       owasp A06:2021  ${jndi  ${${
 known-rce-path       high      match       owasp A06:2021  struts, spring.cloud.function, thinkphp, /_framework/
 ssrf-probe           high      match       owasp A10:2021  169.254.169.254, metadata.google.internal, localhost, 127.0.0.1, file://

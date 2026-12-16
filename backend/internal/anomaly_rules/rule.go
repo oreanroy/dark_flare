@@ -81,3 +81,12 @@ func P(field, op string, value any) Predicate {
 func H(metric, field, op string, value any) Predicate {
 	return Predicate{Metric: metric, Field: field, Op: op, Value: value}
 }
+
+// botUserAgents are crawler and LLM-bot names matched inside User-Agent.
+// Scanner tools stay on scanner-user-agent.
+var botUserAgents = []string{
+	"googlebot", "bingbot", "baiduspider", "yandexbot", "duckduckbot",
+	"facebookexternalhit", "twitterbot", "slackbot", "ahrefsbot", "semrushbot",
+	"mj12bot", "dotbot", "petalbot", "bytespider", "gptbot", "claudebot",
+	"amazonbot", "applebot",
+}

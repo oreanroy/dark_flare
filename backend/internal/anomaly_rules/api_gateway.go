@@ -36,6 +36,22 @@ func APIGateway() []Rule {
 				P("user_agent", "any_contains", []string{"sqlmap", "nuclei", "ffuf", "httpx", "katana", "artex", "burp", "zap"}),
 			},
 		}),
+		R("bot-user-agent", "Known crawler and bot user agents on the gateway", "low", "owasp-api", "API8:2023", KindMatch, Spec{
+			Where: []Predicate{
+				P("user_agent", "any_contains", botUserAgents),
+			},
+		}),
+		R("recon-404-flood", "Many 404s from one IP in 5 minutes", "low", "owasp-api", "API1:2023", KindAggregate, Spec{
+			Window:  "5m",
+			GroupBy: []string{"client_ip"},
+			Where:   []Predicate{P("status_code", "eq", "404")},
+			Having:  []Predicate{H("count", "", "gte", 40)},
+		}),
+		R("endpoint-enum", "Many distinct endpoints from one IP", "medium", "owasp-api", "API1:2023", KindAggregate, Spec{
+			Window:  "5m",
+			GroupBy: []string{"client_ip"},
+			Having:  []Predicate{H("uniq", "endpoint", "gte", 40)},
+		}),
 		R("body-ssrf", "SSRF-shaped tokens in body indicators", "high", "owasp-api", "API7:2023", KindMatch, Spec{
 			Where: []Predicate{P("body_ssrf_kw", "gte", 1)},
 		}),

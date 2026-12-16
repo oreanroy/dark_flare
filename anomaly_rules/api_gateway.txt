@@ -14,12 +14,15 @@ rate-abuse           medium    aggregate   owasp-api API4:2023  request count >=
 privileged-method    high      match       owasp-api API5:2023  PUT/DELETE/PATCH on /admin, /internal, /manage
 debug-surface        low       match       owasp-api API8:2023  /swagger, /openapi, /graphiql, /api-docs
 scanner-user-agent   medium    match       owasp-api API8:2023  sqlmap, nuclei, ffuf, httpx, katana, artex, burp, zap
+bot-user-agent       low       match       owasp-api API8:2023  googlebot bingbot bytespider gptbot claudebot ahrefsbot semrushbot and other crawler UAs
+recon-404-flood      low       aggregate   owasp-api API1:2023  404 count >= 40 per client_ip in 5m
+endpoint-enum        medium    aggregate   owasp-api API1:2023  uniq(endpoint) >= 40 per client_ip in 5m
 body-ssrf            high      match       owasp-api API7:2023  body_ssrf_kw >= 1 (cloud metadata / file:// / localhost)
 
 Catalog coverage (log-visible subset; not a full WAF):
-  API1 Broken Object Level Authorization  -> consumer-403-ratio
+  API1 Broken Object Level Authorization  -> consumer-403-ratio, recon-404-flood, endpoint-enum
   API2 Broken Authentication              -> auth-401-burst
   API4 Unrestricted Resource Consumption  -> rate-abuse
   API5 Broken Function Level Authorization-> privileged-method
   API7 Server Side Request Forgery        -> body-ssrf
-  API8 Security Misconfiguration          -> debug-surface, scanner-user-agent
+  API8 Security Misconfiguration          -> debug-surface, scanner-user-agent, bot-user-agent

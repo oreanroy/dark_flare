@@ -62,6 +62,11 @@ func WebServer() []Rule {
 				}),
 			},
 		}),
+		R("bot-user-agent", "Known crawler and bot user agents", "low", "owasp", "A06:2021", KindMatch, Spec{
+			Where: []Predicate{
+				P("user_agent", "any_contains", botUserAgents),
+			},
+		}),
 		R("log4shell", "Log4Shell JNDI lookup in URL or user agent", "critical", "owasp", "A06:2021", KindMatch, Spec{
 			Where: []Predicate{
 				P("endpoint", "any_contains", []string{"${jndi", "${${"}),
