@@ -35,14 +35,27 @@ func Open(raw json.RawMessage) (connectors.Connector, error) {
 	}
 	var paths []string
 	if cfg.Glob != "" {
+		if _, err := Confine(cfg.Glob); err != nil {
+			return nil, err
+		}
 		matches, err := filepath.Glob(cfg.Glob)
 		if err != nil {
 			return nil, err
 		}
-		paths = append(paths, matches...)
+		for _, match := range matches {
+			safe, err := Confine(match)
+			if err != nil {
+				return nil, err
+			}
+			paths = append(paths, safe)
+		}
 	}
 	if cfg.Path != "" {
-		paths = append(paths, cfg.Path)
+		safe, err := Confine(cfg.Path)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, safe)
 	}
 	if len(paths) == 0 {
 		return nil, errNoPath
@@ -148,6 +161,61 @@ func parseTS(line string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
+}
+
+// Confine returns path when it stays inside DARKFLARE_LOG_ROOT.
+// When that variable is unset, the root is the process working directory.
+func Confine(path string) (string, error) {
+	root, err := logRoot()
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	resolved := resolveExisting(filepath.Clean(abs))
+	if err := inside(root, resolved); err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
+func logRoot() (string, error) {
+	root := os.Getenv("DARKFLARE_LOG_ROOT")
+	if root == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		root = wd
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	return resolveExisting(filepath.Clean(abs)), nil
+}
+
+// resolveExisting follows symlinks through the longest path that exists.
+// macOS temp dirs are reached through /var, which is a symlink to /private/var.
+func resolveExisting(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(resolved)
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	return filepath.Clean(filepath.Join(resolveExisting(parent), filepath.Base(path)))
+}
+
+func inside(root, path string) error {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("file connector: %s is outside %s", path, root)
+	}
+	return nil
 }
 
 func unique(in []string) []string {

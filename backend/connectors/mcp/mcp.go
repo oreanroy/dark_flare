@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/darkflare/backend/connectors"
+	"github.com/darkflare/backend/internal/outbound"
 )
 
 func init() {
@@ -36,10 +38,13 @@ func Open(raw json.RawMessage) (connectors.Connector, error) {
 	if cfg.URL == "" {
 		return nil, fmt.Errorf("mcp connector: url is required")
 	}
+	if err := outbound.CheckShape(cfg.URL); err != nil {
+		return nil, fmt.Errorf("mcp connector: %w", err)
+	}
 	if cfg.Tool == "" {
 		cfg.Tool = "query_logs"
 	}
-	return &Connector{cfg: cfg, http: &http.Client{Timeout: 30 * time.Second}}, nil
+	return &Connector{cfg: cfg, http: outbound.Client(30 * time.Second)}, nil
 }
 
 func (c *Connector) Kind() string { return "mcp" }
@@ -78,15 +83,21 @@ func (c *Connector) Read(ctx context.Context, window connectors.Window) ([]conne
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	for k, v := range c.cfg.Headers {
-		req.Header.Set(k, v)
+	extra, err := safeHeaders(c.cfg.Headers)
+	if err != nil {
+		return nil, err
+	}
+	for k, values := range extra {
+		for _, v := range values {
+			req.Header.Add(k, v)
+		}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -191,6 +202,27 @@ func splitLines(s string) []string {
 		lines = append(lines, string(t))
 	}
 	return lines
+}
+
+var blockedHeader = map[string]bool{
+	"Host": true, "Authorization": true, "Cookie": true,
+	"Content-Length": true, "Transfer-Encoding": true, "Connection": true,
+	"Proxy-Authorization": true, "X-Grafana-Service-Account-Token": true,
+}
+
+func safeHeaders(in map[string]string) (http.Header, error) {
+	out := make(http.Header, len(in))
+	for k, v := range in {
+		if strings.ContainsAny(k, "\r\n") || strings.ContainsAny(v, "\r\n") {
+			return nil, fmt.Errorf("mcp connector: invalid header")
+		}
+		ck := http.CanonicalHeaderKey(strings.TrimSpace(k))
+		if ck == "" || blockedHeader[ck] {
+			continue
+		}
+		out.Set(ck, v)
+	}
+	return out, nil
 }
 
 func truncate(s string, n int) string {

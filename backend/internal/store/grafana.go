@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
+	"github.com/darkflare/backend/internal/outbound"
 	"github.com/darkflare/backend/internal/secret"
 )
 
@@ -162,9 +162,8 @@ func scanGrafanaToken(row scanner, withToken bool) (GrafanaToken, error) {
 }
 
 func requireHTTPURL(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return fmt.Errorf("must be an http(s) url")
+	if err := outbound.CheckShape(raw); err != nil {
+		return fmt.Errorf("must be an http(s) url: %w", err)
 	}
 	return nil
 }

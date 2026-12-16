@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,9 @@ type Config struct {
 	RedisURL           string
 	ClickHouseDSN      string
 	TokenEncryptionKey string
+	APIToken           string
+	BindAddr           string
+	CORSOrigins        string
 }
 
 func FromEnv() Config {
@@ -34,7 +38,51 @@ func FromEnv() Config {
 		RedisURL:           env("REDIS_URL", "redis://127.0.0.1:6379"),
 		ClickHouseDSN:      env("CLICKHOUSE_DSN", ""),
 		TokenEncryptionKey: env("TOKEN_ENCRYPTION_KEY", ""),
+		APIToken:           env("API_TOKEN", ""),
+		BindAddr:           env("BIND_ADDR", ""),
+		CORSOrigins:        env("CORS_ORIGINS", ""),
 	}
+}
+
+// ListenAddr is the API bind address. It stays on loopback unless BIND_ADDR is set.
+func (c Config) ListenAddr() string {
+	if strings.TrimSpace(c.BindAddr) != "" {
+		return strings.TrimSpace(c.BindAddr)
+	}
+	port := c.Port
+	if port == "" {
+		port = "8080"
+	}
+	return net.JoinHostPort("127.0.0.1", port)
+}
+
+// Loopback reports whether addr accepts connections only on the local machine.
+func Loopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// AllowedOrigins is the browser origins that may call the API.
+func (c Config) AllowedOrigins() map[string]struct{} {
+	raw := strings.TrimSpace(c.CORSOrigins)
+	if raw == "" {
+		raw = "http://localhost:5173,http://127.0.0.1:5173,http://[::1]:5173"
+	}
+	out := map[string]struct{}{}
+	for _, part := range strings.Split(raw, ",") {
+		origin := strings.TrimRight(strings.TrimSpace(part), "/")
+		if origin != "" {
+			out[origin] = struct{}{}
+		}
+	}
+	return out
 }
 
 func env(key, fallback string) string {

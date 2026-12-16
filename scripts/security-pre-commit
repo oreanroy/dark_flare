@@ -1,0 +1,169 @@
+#!/bin/sh
+# Blocks a commit when dependency files look compromised or a called
+# vulnerability is still present. Same checks as the repo supply-chain scan:
+# npm registry and integrity, install-script allowlist, local Go replaces,
+# govulncheck, and npm audit at high or above.
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+export PATH="${HOME}/go/bin:${PATH}"
+
+fail=0
+
+secret_files() {
+  tracked=$(git ls-files | grep -E '(^|/)\.env$|(^|/)\.envrc$|(^|/)\.env\.' | grep -v '\.env\.example$' || true)
+  if [ -n "$tracked" ]; then
+    echo "secret files are tracked:" >&2
+    printf '%s\n' "$tracked" | sed 's/^/  /' >&2
+    return 1
+  fi
+  echo "secret file check passed"
+}
+
+supply_chain() {
+  python3 - << 'PY'
+import json
+import pathlib
+import sys
+
+root = pathlib.Path(".").resolve()
+problems = []
+
+allow_scripts = {
+    "node_modules/esbuild",
+    "node_modules/fsevents",
+}
+
+lock_path = root / "frontend" / "package-lock.json"
+if not lock_path.is_file():
+    problems.append("frontend/package-lock.json is missing")
+else:
+    lock = json.loads(lock_path.read_text())
+    packages = lock.get("packages")
+    if not isinstance(packages, dict):
+        problems.append("frontend/package-lock.json has no packages map")
+    else:
+        for name, meta in packages.items():
+            if not name or not isinstance(meta, dict):
+                continue
+            resolved = meta.get("resolved") or ""
+            if resolved and not resolved.startswith("https://registry.npmjs.org/"):
+                problems.append(f"{name} is not from registry.npmjs.org ({resolved})")
+            if resolved and not meta.get("integrity"):
+                problems.append(f"{name} has no integrity hash")
+            if meta.get("hasInstallScript") and name not in allow_scripts:
+                problems.append(f"{name} has an install script")
+
+for rel in ("backend/go.mod", "backend/harness/go.mod", "backend/harness/tools/go.mod"):
+    path = root / rel
+    if not path.is_file():
+        continue
+    for lineno, line in enumerate(path.read_text().splitlines(), 1):
+        stripped = line.strip()
+        if not stripped.startswith("replace ") or "=>" not in stripped:
+            continue
+        target = stripped.split("=>", 1)[1].strip().split()[0]
+        if not (target.startswith("./") or target.startswith("../")):
+            problems.append(f"{rel}:{lineno} replace target is not a local path ({target})")
+
+if problems:
+    print("supply chain check failed:", file=sys.stderr)
+    for item in problems:
+        print(f"  {item}", file=sys.stderr)
+    sys.exit(1)
+print("supply chain check passed")
+PY
+}
+
+govuln() {
+  if ! command -v govulncheck >/dev/null 2>&1; then
+    echo "govulncheck is not installed (expected on PATH or in ~/go/bin)" >&2
+    return 1
+  fi
+  tmp=$(mktemp)
+  (
+    cd backend && govulncheck -format json ./...
+  ) >"$tmp" 2>/dev/null
+  status=$?
+  python3 - "$tmp" "$status" << 'PY'
+import json
+import sys
+
+path, status = sys.argv[1], int(sys.argv[2])
+raw = open(path).read()
+decoder = json.JSONDecoder()
+summaries = {}
+called = []
+seen = set()
+index = 0
+while index < len(raw):
+    while index < len(raw) and raw[index].isspace():
+        index += 1
+    if index >= len(raw):
+        break
+    try:
+        obj, index = decoder.raw_decode(raw, index)
+    except json.JSONDecodeError:
+        break
+    osv = obj.get("osv")
+    if isinstance(osv, dict) and osv.get("id"):
+        summaries[osv["id"]] = (osv.get("summary") or "").split("\n", 1)[0]
+    finding = obj.get("finding")
+    if not isinstance(finding, dict) or not finding.get("trace"):
+        continue
+    osv_id = finding.get("osv")
+    if osv_id in seen:
+        continue
+    seen.add(osv_id)
+    called.append(osv_id)
+
+if status not in (0, 3) and not called:
+    print(f"govulncheck failed to run (exit {status})", file=sys.stderr)
+    sys.exit(1)
+if called:
+    print("govulncheck found called vulnerabilities:", file=sys.stderr)
+    for osv_id in called:
+        summary = summaries.get(osv_id, "")
+        print(f"  {osv_id}  {summary}", file=sys.stderr)
+    sys.exit(1)
+print("govulncheck passed")
+PY
+  code=$?
+  rm -f "$tmp"
+  return "$code"
+}
+
+npm_audit() {
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "npm is not installed" >&2
+    return 1
+  fi
+  echo "npm audit (high and above):"
+  (cd frontend && npm audit --audit-level=high)
+}
+
+if ! secret_files; then
+  fail=1
+fi
+
+if ! supply_chain; then
+  fail=1
+fi
+
+if ! govuln; then
+  fail=1
+fi
+
+if ! npm_audit; then
+  fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "commit blocked by the security pre-commit hook" >&2
+  exit 1
+fi
+
+echo "security pre-commit passed"
+exit 0

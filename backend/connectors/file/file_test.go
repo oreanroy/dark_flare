@@ -21,6 +21,7 @@ func TestFileReadWindow(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("DARKFLARE_LOG_ROOT", dir)
 	c, err := Open(mustJSON(t, Config{Path: path}))
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +50,7 @@ func TestFileReadSameSecondOffsetCursor(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("DARKFLARE_LOG_ROOT", dir)
 	c, err := Open(mustJSON(t, Config{Path: path}))
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +67,26 @@ func TestFileReadSameSecondOffsetCursor(t *testing.T) {
 	}
 	if len(recs) != 2 || recs[0].Offset != 2 || recs[1].Offset != 3 {
 		t.Fatalf("want remaining same-second lines after offset 1, got %+v", recs)
+	}
+}
+
+func TestFileRejectsPathOutsideRoot(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.log")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DARKFLARE_LOG_ROOT", root)
+	if _, err := Open(mustJSON(t, Config{Path: outside})); err == nil {
+		t.Fatal("path outside the log root was accepted")
+	}
+
+	link := filepath.Join(root, "escape.log")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(mustJSON(t, Config{Path: link})); err == nil {
+		t.Fatal("symlink out of the log root was accepted")
 	}
 }
 

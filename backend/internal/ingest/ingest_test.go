@@ -16,6 +16,7 @@ func TestSampleFileFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("DARKFLARE_LOG_ROOT", filepath.Dir(logPath))
 	res, err := Sample(context.Background(), store.Connector{
 		Type:      "file",
 		LogSource: logPath,
@@ -34,6 +35,7 @@ func TestReadLogsEmptyWindowNoFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("DARKFLARE_LOG_ROOT", filepath.Dir(logPath))
 	recs, err := ReadLogs(context.Background(), store.Connector{
 		Type:      "file",
 		LogSource: logPath,

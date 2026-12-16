@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/darkflare/backend/internal/outbound"
 )
 
 type callClient struct {
@@ -21,13 +23,8 @@ type callClient struct {
 
 func newCallClient(cfg Config) *callClient {
 	return &callClient{
-		cfg: cfg,
-		http: &http.Client{
-			Timeout: 45 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
+		cfg:  cfg,
+		http: outbound.Client(45 * time.Second),
 	}
 }
 
@@ -84,6 +81,14 @@ func (c *callClient) rpc(ctx context.Context, method string, params any) (json.R
 func (c *callClient) post(ctx context.Context, payload any) ([]byte, http.Header, error) {
 	if strings.TrimSpace(c.cfg.MCPURL) == "" {
 		return nil, nil, fmt.Errorf("grafana mcp: url is required")
+	}
+	if err := outbound.CheckShape(c.cfg.MCPURL); err != nil {
+		return nil, nil, fmt.Errorf("grafana mcp: %w", err)
+	}
+	if c.cfg.GrafanaURL != "" {
+		if err := outbound.CheckShape(c.cfg.GrafanaURL); err != nil {
+			return nil, nil, fmt.Errorf("grafana mcp: %w", err)
+		}
 	}
 	if strings.TrimSpace(c.cfg.Token) == "" {
 		return nil, nil, fmt.Errorf("grafana mcp: token is required")

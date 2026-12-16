@@ -6,7 +6,17 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": "http://127.0.0.1:8080",
+      "/api": {
+        target: "http://127.0.0.1:8080",
+        configure(proxy) {
+          proxy.on("proxyReq", (proxyReq) => {
+            const token = process.env.API_TOKEN;
+            if (token) {
+              proxyReq.setHeader("Authorization", `Bearer ${token}`);
+            }
+          });
+        },
+      },
       "/health": "http://127.0.0.1:8080",
     },
   },

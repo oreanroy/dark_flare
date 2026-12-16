@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/darkflare/backend/connectors"
+	"github.com/darkflare/backend/internal/outbound"
 )
 
 func init() {
@@ -50,6 +51,14 @@ func Open(raw json.RawMessage) (connectors.Connector, error) {
 	}
 	if strings.TrimSpace(cfg.DashboardUID) == "" {
 		return nil, fmt.Errorf("grafana mcp: dashboard uid is required")
+	}
+	if err := outbound.CheckShape(cfg.MCPURL); err != nil {
+		return nil, fmt.Errorf("grafana mcp: %w", err)
+	}
+	if cfg.GrafanaURL != "" {
+		if err := outbound.CheckShape(cfg.GrafanaURL); err != nil {
+			return nil, fmt.Errorf("grafana mcp: %w", err)
+		}
 	}
 	return &Connector{cfg: cfg}, nil
 }

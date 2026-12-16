@@ -42,6 +42,18 @@ func TestMCPReadJSONRecords(t *testing.T) {
 	}
 }
 
+func TestMCPRejectsPrivateURL(t *testing.T) {
+	for _, raw := range []string{
+		"http://169.254.169.254/latest",
+		"http://10.1.2.3/mcp",
+		"file:///etc/passwd",
+	} {
+		if _, err := Open(mustJSON(t, Config{URL: raw})); err == nil {
+			t.Fatalf("%s was accepted", raw)
+		}
+	}
+}
+
 func mustJSON(t *testing.T, v any) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(v)

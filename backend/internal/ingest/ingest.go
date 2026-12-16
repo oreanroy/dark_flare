@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/darkflare/backend/connectors"
+	"github.com/darkflare/backend/connectors/file"
 	_ "github.com/darkflare/backend/connectors/register"
 	"github.com/darkflare/backend/internal/store"
 )
@@ -136,6 +137,10 @@ func filePath(conn store.Connector, raw json.RawMessage) string {
 }
 
 func headFile(path string, n int) ([]string, error) {
+	path, err := file.Confine(path)
+	if err != nil {
+		return nil, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err

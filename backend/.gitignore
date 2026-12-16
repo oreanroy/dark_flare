@@ -6,5 +6,6 @@ server
 .DS_Store
 harness/.env
 harness/.env/
+harness/.envrc
 harness/*.swp
 harness/logs/*.log
