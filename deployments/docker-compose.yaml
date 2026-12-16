@@ -55,9 +55,13 @@ services:
       - ../.env
     environment:
       PORT: "8080"
+      BIND_ADDR: 0.0.0.0:8080
+      API_TOKEN: darkflare-local
+      CORS_ORIGINS: http://localhost:3000
       DATABASE_PATH: /data/darkflare.db
       CLICKHOUSE_DSN: clickhouse://darkflare:darkflare@clickhouse:9000/darkflare
       HARNESS_PROMPTS: /app/prompts
+      DARKFLARE_LOG_ROOT: /samples
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -98,6 +102,7 @@ services:
       CLICKHOUSE_DSN: clickhouse://darkflare:darkflare@clickhouse:9000/darkflare
       REDIS_URL: redis://redis:6379
       HARNESS_PROMPTS: /app/prompts
+      DARKFLARE_LOG_ROOT: /samples
     depends_on:
       clickhouse:
         condition: service_healthy
