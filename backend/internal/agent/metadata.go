@@ -16,8 +16,8 @@ const (
 // GenerateMetadataFields runs the dynamic metadata prompt on sample log lines
 // and returns up to 15 security-relevant field names.
 func (c *Client) GenerateMetadataFields(ctx context.Context, appType string, lines []string) ([]string, error) {
-	if c.cfg.APIKey == "" {
-		return nil, fmt.Errorf("GROQ_API_KEY is not set")
+	if err := c.llm().MissingKey(); err != nil {
+		return nil, err
 	}
 	if len(lines) == 0 {
 		return nil, fmt.Errorf("no log lines to analyze")

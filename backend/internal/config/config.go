@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/darkflare/harness/tools/llm"
 )
 
 type Config struct {
@@ -20,10 +22,17 @@ type Config struct {
 	APIToken           string
 	BindAddr           string
 	CORSOrigins        string
+	LLMProvider        string
+	LLMAPIKey          string
+	LLMModel           string
+	LLMBaseURL         string
+	LLMWire            string
+	LLMKeyEnv          string
 }
 
 func FromEnv() Config {
 	loadDotEnv()
+	chat := llm.FromEnv()
 	prompts := env("HARNESS_PROMPTS", "")
 	if prompts == "" {
 		prompts = defaultPromptsDir()
@@ -41,6 +50,12 @@ func FromEnv() Config {
 		APIToken:           env("API_TOKEN", ""),
 		BindAddr:           env("BIND_ADDR", ""),
 		CORSOrigins:        env("CORS_ORIGINS", ""),
+		LLMProvider:        chat.Name,
+		LLMAPIKey:          chat.Key,
+		LLMModel:           chat.Model,
+		LLMBaseURL:         chat.BaseURL,
+		LLMWire:            chat.Wire,
+		LLMKeyEnv:          chat.KeyEnv,
 	}
 }
 

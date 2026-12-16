@@ -1,19 +1,16 @@
 package agent
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/darkflare/harness/tools/llm"
 	"github.com/darkflare/harness/tools/parsergen"
 )
 
@@ -31,6 +28,9 @@ type Config struct {
 	Model      string
 	PromptsDir string
 	BaseURL    string
+	Provider   string
+	Wire       string
+	KeyEnv     string
 }
 
 type Result struct {
@@ -61,8 +61,8 @@ func New(cfg Config) *Client {
 }
 
 func (c *Client) GenerateParser(ctx context.Context, appType string, lines []string) (Result, error) {
-	if c.cfg.APIKey == "" {
-		return Result{}, fmt.Errorf("GROQ_API_KEY is not set")
+	if err := c.llm().MissingKey(); err != nil {
+		return Result{}, err
 	}
 	if len(lines) == 0 {
 		return Result{}, fmt.Errorf("no log lines to parse")
@@ -177,91 +177,31 @@ func (c *Client) complete(ctx context.Context, prompt string) (string, error) {
 	return extractGrammar(raw), nil
 }
 
-func (c *Client) completeRaw(ctx context.Context, prompt string) (string, error) {
-	model := c.cfg.Model
-	body, err := json.Marshal(map[string]any{
-		"model": model,
-		"messages": []map[string]string{{
-			"role":    "user",
-			"content": prompt,
-		}},
-	})
-	if err != nil {
-		return "", err
+func (c *Client) llm() llm.Settings {
+	name := c.cfg.Provider
+	if name == "" {
+		name = "groq"
 	}
-	var lastErr error
-	for attempt := 0; attempt < 6; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.BaseURL, bytes.NewReader(body))
-		if err != nil {
-			return "", err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
-		resp, err := c.http.Do(req)
-		if err != nil {
-			return "", err
-		}
-		raw, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			return "", err
-		}
-		if resp.StatusCode == http.StatusTooManyRequests {
-			lastErr = fmt.Errorf("groq %s", resp.Status)
-			wait := groqRetryWait(string(raw))
-			timer := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return "", ctx.Err()
-			case <-timer.C:
-			}
-			continue
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			msg := string(raw)
-			if len(msg) > 400 {
-				msg = msg[:400]
-			}
-			return "", fmt.Errorf("groq %s: %s", resp.Status, msg)
-		}
-		var parsed struct {
-			Choices []struct {
-				Message struct {
-					Content string `json:"content"`
-				} `json:"message"`
-			} `json:"choices"`
-		}
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return "", err
-		}
-		if len(parsed.Choices) == 0 {
-			return "", fmt.Errorf("groq returned no message")
-		}
-		return parsed.Choices[0].Message.Content, nil
+	wire := c.cfg.Wire
+	if wire == "" {
+		wire = "openai"
 	}
-	if lastErr != nil {
-		return "", lastErr
+	keyEnv := c.cfg.KeyEnv
+	if keyEnv == "" {
+		keyEnv = "GROQ_API_KEY"
 	}
-	return "", fmt.Errorf("groq request failed")
+	return llm.Settings{
+		Name:    name,
+		Key:     c.cfg.APIKey,
+		KeyEnv:  keyEnv,
+		Model:   c.cfg.Model,
+		BaseURL: c.cfg.BaseURL,
+		Wire:    wire,
+	}
 }
 
-func groqRetryWait(body string) time.Duration {
-	const prefix = "Please try again in "
-	i := strings.Index(body, prefix)
-	if i < 0 {
-		return 5 * time.Second
-	}
-	rest := body[i+len(prefix):]
-	end := strings.Index(rest, "s")
-	if end < 0 {
-		return 5 * time.Second
-	}
-	secs, err := strconv.ParseFloat(strings.TrimSpace(rest[:end]), 64)
-	if err != nil || secs <= 0 {
-		return 5 * time.Second
-	}
-	return time.Duration((secs+1)*1000) * time.Millisecond
+func (c *Client) completeRaw(ctx context.Context, prompt string) (string, error) {
+	return c.llm().Complete(ctx, c.http, prompt)
 }
 
 func (c *Client) initialPrompt(appType string, logs []string) string {

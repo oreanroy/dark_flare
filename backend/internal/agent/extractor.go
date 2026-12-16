@@ -57,8 +57,8 @@ func (c *Client) GenerateExtractor(ctx context.Context, grammar, parser string, 
 		genErr = fmt.Errorf("deterministic extractor success %.2f%%", rep.SuccessPercent)
 	}
 
-	if c.cfg.APIKey == "" {
-		return ExtractorResult{}, fmt.Errorf("extractor generator failed (%v) and GROQ_API_KEY is not set for LLM fallback", genErr)
+	if err := c.llm().MissingKey(); err != nil {
+		return ExtractorResult{}, fmt.Errorf("extractor generator failed (%v) and %w", genErr, err)
 	}
 
 	samples := parsedSamples(grammar, lines, 12)

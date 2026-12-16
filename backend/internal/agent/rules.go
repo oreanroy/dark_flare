@@ -13,8 +13,8 @@ const ruleRetries = 3
 const maxLLMRules = 8
 
 func (c *Client) GenerateRules(ctx context.Context, appType string, fields, builtin, logs []string) ([]anomaly_rules.Rule, error) {
-	if c.cfg.APIKey == "" {
-		return nil, fmt.Errorf("GROQ_API_KEY is not set")
+	if err := c.llm().MissingKey(); err != nil {
+		return nil, err
 	}
 	allowed := map[string]bool{}
 	for _, f := range fields {

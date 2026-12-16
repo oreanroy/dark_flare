@@ -1,5 +1,7 @@
 # Dark Flare
 
+![Knights Hospitaller keeping watch over a city, a signal flare in the night sky](assets/banner-watch.jpg)
+
 A SIEM (security information and event management) software.
 
 ## Demo
@@ -7,6 +9,54 @@ A SIEM (security information and event management) software.
 ![Dark Flare demo](assets/demo.gif)
 
 The same walkthrough as a video: [demo.mov](assets/demo.mov).
+
+## Run
+
+Create a `.env` file in the repository root. That file is gitignored. Put one provider token in it. The API reads this file when it starts. Docker Compose loads the same file.
+
+Groq is the default when `GPT_OSS_API_KEY` or `GROQ_API_KEY` is set. To use another provider, set `LLM_PROVIDER` to one of `openai`, `cursor`, `grok`, `muse`, `anthropic`, `deepseek`, or `openrouter`. `LLM_MODEL` overrides the model. `LLM_BASE_URL` overrides the endpoint.
+
+```bash
+GPT_OSS_API_KEY="your-groq-token"
+# LLM_PROVIDER="openai"
+# OPENAI_API_KEY="your-openai-token"
+```
+
+| Provider | `LLM_PROVIDER` | Token variable | Default model |
+| --- | --- | --- | --- |
+| Groq | `groq` | `GPT_OSS_API_KEY` or `GROQ_API_KEY` | `openai/gpt-oss-120b` |
+| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` |
+| Cursor | `cursor` | `CURSOR_API_KEY` | `composer-2.5` |
+| Grok | `grok` | `XAI_API_KEY` or `GROK_API_KEY` | `grok-3` |
+| Muse | `muse` | `MODEL_API_KEY` or `MUSE_API_KEY` | `muse-spark-1.3` |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` |
+| DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| OpenRouter | `openrouter` | `OPENROUTER_API_KEY` | `openai/gpt-4.1-mini` |
+
+Cursor is called with an OpenAI-style chat request at `https://api.cursor.com/v1/chat/completions`. Set `LLM_BASE_URL` if you use a different chat endpoint. Anthropic uses the Messages API. The other providers use their OpenAI-style chat endpoints. When `LLM_PROVIDER` is empty and several non-Groq tokens are present, the first match in the table above is used. A Groq token still wins in that case, so an existing `.env` keeps using Groq.
+
+From the repository root:
+
+```bash
+docker compose -f deployments/docker-compose.yaml up --build
+```
+
+Open http://localhost:3000.
+
+To run it on the machine instead, start the API and the UI in two terminals:
+
+```bash
+cd backend
+go run ./cmd/server
+```
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The API listens on http://127.0.0.1:8080.
 
 ## Features
 
@@ -34,152 +84,19 @@ The same walkthrough as a video: [demo.mov](assets/demo.mov).
 
 [Edit on Excalidraw](https://excalidraw.com/#json=zX0xu6o4uRlZ8raxfT_Pb,_Z15hO5i0XThOC4YQiPdqA)
 
+### HLD
 
-### LLD
-Connectors
-Parser generator
-Metadata indentifier
-Metadata extractor
-Log sync
-rule engine generator
-aggregator + analtiycs
+Logs move through one path, from a connector to findings.
 
-#### DB design
+- **Connectors** read a log source: file, Grafana, MCP, Kafka, Postgres, ClickHouse, or SQLite.
+- **Parser generator** writes a grammar and a parser for that application's lines.
+- **Metadata identifier** chooses the security-relevant fields.
+- **Metadata extractor** maps parsed captures onto those fields.
+- **Log sync** pulls new lines on a schedule and stores parsed events.
+- **Rule engine generator** adds per-application detection rules on top of the built-in packs.
+- **Aggregator and analytics** scan parsed events, record findings, and group them into incidents.
 
-#### tables
-
-- Applications
-  - type
-  - subtype
-  - id
-  - name
-  - active
-  - active_parser_id
-  - active grammar_id
-  - connector_id
-  - metadata_schema_id
-  - extractor_id
-  - sync_job_id
-
-
-- Parsers
-  - id
-  - grammar_id
-  - parser (parser code)
-  - application_id
-  - success_rate
-  - parsing_sucessfull (bool)
-
-- Grammar
-  - id
-  - grammar
-  - application_id
-
-- Metadata schema
-  - id
-  - application_id
-  - fields
-
-- Connector
-  - id
-  - application_id
-  - log_source
-  - api_key
-  - user_name (encrypted)
-  - password (encrypted)
-
-- Parser_runs
-  - id
-  - parser_id
-  - sampled_log_lines
-  - success
-
-- extractor
-  - id
-  - application_id
-  - extractor_code (code)
-
-- sync_jobs
-  - id
-  - application_id
-  - locked_timestamp
-  - locked_by_process_id
-  - frequency
-  - last_checkpoint
-  - last_log_sync_at
-
-- application_rules (extra per-application rules only; base packs live in `backend/internal/anomaly_rules`)
-  - id
-  - application_id
-  - name
-  - description
-  - severity
-  - kind
-  - framework
-  - framework_id
-  - spec (JSON predicates, never raw SQL)
-  - enabled
-  - created_at
-  - updated_at
-
-- analyse_jobs
-  - id
-  - application_id
-  - frequency (5 minutes .. 1 day)
-  - last_checkpoint
-  - last_run_timestamp
-  - locked_timestamp
-  - locked_by_process_id
-  - last_error
-
-- security_incidents
-  - id
-  - application_id
-  - rule_id
-  - rule_name
-  - severity
-  - kind
-  - source
-  - group_key
-  - status (open | closed)
-  - first_seen
-  - last_seen
-  - finding_count
-  - last_evidence
-
-========= Analytics DB =============
-
-parsed_events
-  - event_id
-  - ts
-  - application_id
-  - application_type
-  - fields (JSON metadata)
-
-security_findings
-  - finding_id
-  - ts
-  - application_id
-  - rule_id
-  - rule_name
-  - severity
-  - source (builtin | llm)
-  - kind (match | aggregate)
-  - event_id
-  - group_key
-  - incident_id
-  - evidence
-
-Base detection packs (in Go under `backend/internal/anomaly_rules`; human-readable catalogs in `anomaly_rules/`):
-
-| Application type | Pack | Catalog file |
-| --- | --- | --- |
-| `web_server` | `WebServer()` | `anomaly_rules/webserver.txt` |
-| `web_application` | `WebApplication()` | `anomaly_rules/webapplication.txt` |
-| `api_gateway` | `APIGateway()` | `anomaly_rules/api_gateway.txt` |
-| `database` | `Database()` | `anomaly_rules/relational_database.txt` |
-| `database` / `redis` | `Redis()` | `anomaly_rules/relational_database.txt` |
-| WAF / CRS classes (on `web_server`) | — | `anomaly_rules/waf.txt` |
+Low-level design: [knowledge/design/lld.md](knowledge/design/lld.md).
 
 ## License
 
