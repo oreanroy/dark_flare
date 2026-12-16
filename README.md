@@ -41,6 +41,8 @@ From the repository root:
 docker compose -f deployments/docker-compose.yaml up --build
 ```
 
+`make start watch` runs that stack and rebuilds it when source changes. A backend edit rebuilds and restarts the API, scheduler, and worker. A frontend edit rebuilds and restarts the UI.
+
 Open http://localhost:3000.
 
 To run it on the machine instead, start the API and the UI in two terminals:

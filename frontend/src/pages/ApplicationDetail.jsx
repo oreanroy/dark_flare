@@ -130,6 +130,9 @@ export default function ApplicationDetail() {
       tokenId: cfg.token_id || "",
       dashboardUid: cfg.dashboard_uid || current?.log_source || "",
       dashboardTitle: cfg.dashboard_title || "",
+      panelId: cfg.panel_id != null && cfg.panel_id !== "" ? String(cfg.panel_id) : "",
+      panelTitle: cfg.panel_title || "",
+      panelUrl: cfg.panel_url || "",
       mcpUrl: cfg.mcp_url || "",
       grafanaUrl: cfg.grafana_url || "",
     });
@@ -145,6 +148,9 @@ export default function ApplicationDetail() {
         token_id: grafana.tokenId,
         dashboard_uid: grafana.dashboardUid,
         dashboard_title: grafana.dashboardTitle,
+        panel_id: grafana.panelId || "",
+        panel_title: grafana.panelTitle || "",
+        panel_url: grafana.panelUrl || "",
         mcp_url: grafana.mcpUrl,
         grafana_url: grafana.grafanaUrl,
       };

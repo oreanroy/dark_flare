@@ -89,6 +89,7 @@ func (s *Server) routes() {
 		v1.GET("/grafana/tokens", s.listGrafanaTokens)
 		v1.POST("/grafana/tokens", s.createGrafanaToken)
 		v1.POST("/grafana/dashboards", s.listGrafanaDashboards)
+		v1.POST("/grafana/panels", s.listGrafanaPanels)
 		v1.GET("/applications", s.listApplications)
 		v1.POST("/applications", s.createApplication)
 		v1.GET("/applications/:id", s.getApplication)

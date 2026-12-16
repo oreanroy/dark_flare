@@ -60,6 +60,9 @@ export default function AddApplication() {
         token_id: grafana.tokenId,
         dashboard_uid: grafana.dashboardUid,
         dashboard_title: grafana.dashboardTitle,
+        panel_id: grafana.panelId || "",
+        panel_title: grafana.panelTitle || "",
+        panel_url: grafana.panelUrl || "",
         mcp_url: grafana.mcpUrl,
         grafana_url: grafana.grafanaUrl,
       };

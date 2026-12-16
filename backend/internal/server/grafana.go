@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/darkflare/backend/connectors/grafana"
@@ -24,11 +25,12 @@ type grafanaTokenBody struct {
 }
 
 type grafanaDashboardBody struct {
-	TokenID    string `json:"token_id"`
-	MCPURL     string `json:"mcp_url"`
-	GrafanaURL string `json:"grafana_url"`
-	Token      string `json:"token"`
-	Query      string `json:"query"`
+	TokenID      string `json:"token_id"`
+	MCPURL       string `json:"mcp_url"`
+	GrafanaURL   string `json:"grafana_url"`
+	Token        string `json:"token"`
+	Query        string `json:"query"`
+	DashboardUID string `json:"dashboard_uid"`
 }
 
 func (s *Server) listGrafanaTokens(c *gin.Context) {
@@ -71,6 +73,29 @@ func (s *Server) listGrafanaDashboards(c *gin.Context) {
 		return
 	}
 	items, err := grafana.SearchDashboards(c.Request.Context(), cfg, body.Query)
+	if err != nil {
+		writeError(c, http.StatusBadGateway, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": items})
+}
+
+func (s *Server) listGrafanaPanels(c *gin.Context) {
+	var body grafanaDashboardBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		writeError(c, http.StatusBadRequest, err)
+		return
+	}
+	cfg, err := s.grafanaSearchConfig(body)
+	if err != nil {
+		writeGrafanaErr(c, err)
+		return
+	}
+	if strings.TrimSpace(body.DashboardUID) == "" {
+		writeGrafanaErr(c, inputError("grafana dashboard is required"))
+		return
+	}
+	items, err := grafana.ListLogPanels(c.Request.Context(), cfg, body.DashboardUID)
 	if err != nil {
 		writeError(c, http.StatusBadGateway, err)
 		return
@@ -138,11 +163,41 @@ func (s *Server) bindGrafana(conn store.Connector, raw json.RawMessage) (store.C
 		return store.Connector{}, inputError("mcp url is required")
 	}
 	cfg["mcp_url"] = mcpURL
-	uid := strings.TrimSpace(firstString(strOf(cfg["dashboard_uid"]), conn.LogSource))
+	panelURL := strings.TrimSpace(firstString(strOf(cfg["panel_url"]), stringField(body, "panel_url")))
+	var link grafana.PanelLink
+	if panelURL != "" {
+		parsed, err := grafana.ParsePanelURL(panelURL)
+		if err != nil {
+			return store.Connector{}, inputError(err.Error())
+		}
+		link = parsed
+		cfg["panel_url"] = panelURL
+		if strings.TrimSpace(strOf(cfg["grafana_url"])) == "" {
+			cfg["grafana_url"] = link.GrafanaURL
+		}
+	} else {
+		delete(cfg, "panel_url")
+	}
+	uid := strings.TrimSpace(firstString(strOf(cfg["dashboard_uid"]), conn.LogSource, link.DashboardUID))
 	if uid == "" {
 		return store.Connector{}, inputError("grafana dashboard is required")
 	}
 	cfg["dashboard_uid"] = uid
+	panelID := strings.TrimSpace(firstString(idString(cfg["panel_id"]), idString(body["panel_id"]), link.PanelID))
+	panelTitle := strings.TrimSpace(firstString(strOf(cfg["panel_title"]), stringField(body, "panel_title"), link.Title))
+	if panelID == "" {
+		delete(cfg, "panel_id")
+		delete(cfg, "panel_title")
+	} else if _, err := strconv.Atoi(panelID); err != nil || panelID == "0" || strings.HasPrefix(panelID, "-") {
+		return store.Connector{}, inputError("panel id must be a number")
+	} else {
+		cfg["panel_id"] = panelID
+		if panelTitle != "" {
+			cfg["panel_title"] = panelTitle
+		} else {
+			delete(cfg, "panel_title")
+		}
+	}
 	conn.LogSource = uid
 	encoded, err := json.Marshal(cfg)
 	if err != nil {
@@ -163,6 +218,14 @@ func mergeGrafanaConfig(existing, incoming store.Connector) store.Connector {
 	for _, key := range []string{"token_id", "dashboard_uid", "dashboard_title", "mcp_url", "grafana_url"} {
 		if strings.TrimSpace(strOf(newCfg[key])) == "" && strings.TrimSpace(strOf(oldCfg[key])) != "" {
 			newCfg[key] = oldCfg[key]
+		}
+	}
+	for _, key := range []string{"panel_id", "panel_title", "panel_url"} {
+		if _, present := newCfg[key]; !present && strings.TrimSpace(strOf(oldCfg[key])) != "" {
+			newCfg[key] = oldCfg[key]
+		}
+		if strings.TrimSpace(strOf(newCfg[key])) == "" {
+			delete(newCfg, key)
 		}
 	}
 	if strings.TrimSpace(incoming.LogSource) == "" {
@@ -226,4 +289,20 @@ func firstString(values ...string) string {
 func strOf(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+func idString(v any) string {
+	switch n := v.(type) {
+	case string:
+		return strings.TrimSpace(n)
+	case float64:
+		if n != float64(int(n)) || n <= 0 {
+			return ""
+		}
+		return strconv.Itoa(int(n))
+	case json.Number:
+		return strings.TrimSpace(n.String())
+	default:
+		return ""
+	}
 }

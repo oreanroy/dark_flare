@@ -1,6 +1,12 @@
-.PHONY: start rebuild
+.PHONY: start rebuild watch
 
-ifeq ($(filter rebuild,$(MAKECMDGOALS)),rebuild)
+ifneq ($(filter watch,$(MAKECMDGOALS)),)
+start: watch
+	@:
+
+watch:
+	./scripts/start-watch.sh
+else ifneq ($(filter rebuild,$(MAKECMDGOALS)),)
 start: rebuild
 	@:
 
@@ -9,4 +15,10 @@ rebuild:
 else
 start:
 	./scripts/start.sh
+
+rebuild:
+	./scripts/start-rebuild.sh
+
+watch:
+	./scripts/start-watch.sh
 endif

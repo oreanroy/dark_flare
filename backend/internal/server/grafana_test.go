@@ -164,3 +164,66 @@ func TestGrafanaTokenReuseAndDashboardOnboard(t *testing.T) {
 		t.Fatalf("open app status=%d body=%s", plain.Code, plain.Body.String())
 	}
 }
+
+func TestGrafanaPanelSource(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	st, err := store.Open(filepath.Join(t.TempDir(), "darkflare.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	box, err := secret.New([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBox(box); err != nil {
+		t.Fatal(err)
+	}
+	mcp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Method string `json:"method"`
+		}
+		_ = json.Unmarshal(body, &req)
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		text := `{"dashboard":{"uid":"edge","panels":[{"id":4,"title":"Nested","type":"logs","targets":[{"expr":"{job=\"edge\"}","datasource":{"uid":"loki","type":"loki"}}]},{"id":5,"title":"Rate","type":"timeseries","datasource":{"type":"prometheus","uid":"prom"},"targets":[{"expr":"up"}]}]}}`
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      1,
+			"result": map[string]any{
+				"content": []map[string]any{{"type": "text", "text": text}},
+			},
+		})
+	}))
+	t.Cleanup(mcp.Close)
+	srv := New(st, config.Config{})
+
+	missing := postJSON(t, srv, "/api/v1/grafana/panels", `{"mcp_url":"`+mcp.URL+`"}`)
+	if missing.Code != http.StatusBadRequest {
+		t.Fatalf("missing dashboard status=%d body=%s", missing.Code, missing.Body.String())
+	}
+	panels := postJSON(t, srv, "/api/v1/grafana/panels", `{"mcp_url":"`+mcp.URL+`","dashboard_uid":"edge"}`)
+	if panels.Code != http.StatusOK || !strings.Contains(panels.Body.String(), `"id":4`) || strings.Contains(panels.Body.String(), "Rate") {
+		t.Fatalf("panels status=%d body=%s", panels.Code, panels.Body.String())
+	}
+	created := postJSON(t, srv, "/api/v1/applications", `{
+		"name":"edge-panel","type":"web_server","subtype":"nginx",
+		"connector":{"type":"grafana_mcp","mcp_url":"`+mcp.URL+`","dashboard_uid":"edge","dashboard_title":"Edge","panel_id":"4","panel_title":"Nested"}
+	}`)
+	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), `"panel_id":"4"`) {
+		t.Fatalf("create status=%d body=%s", created.Code, created.Body.String())
+	}
+	fromURL := postJSON(t, srv, "/api/v1/applications", `{
+		"name":"edge-url","type":"web_server","subtype":"nginx",
+		"connector":{"type":"grafana_mcp","mcp_url":"`+mcp.URL+`","panel_url":"https://grafana.example/d/edge/nginx-access?viewPanel=panel-4"}
+	}`)
+	if fromURL.Code != http.StatusCreated || !strings.Contains(fromURL.Body.String(), `"dashboard_uid":"edge"`) || !strings.Contains(fromURL.Body.String(), `"panel_id":"4"`) || !strings.Contains(fromURL.Body.String(), `"grafana_url":"https://grafana.example"`) {
+		t.Fatalf("panel url status=%d body=%s", fromURL.Code, fromURL.Body.String())
+	}
+}

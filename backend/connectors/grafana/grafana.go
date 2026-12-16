@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,8 @@ type Config struct {
 	Token         string `json:"token"`
 	DashboardUID  string `json:"dashboard_uid"`
 	DashboardName string `json:"dashboard_title,omitempty"`
+	PanelID       string `json:"panel_id,omitempty"`
+	PanelTitle    string `json:"panel_title,omitempty"`
 }
 
 type Connector struct {
@@ -34,6 +37,72 @@ type Dashboard struct {
 	Title  string `json:"title"`
 	URL    string `json:"url,omitempty"`
 	Folder string `json:"folder,omitempty"`
+}
+
+// PanelLink is a Grafana dashboard panel identified by its share URL.
+type PanelLink struct {
+	DashboardUID string
+	PanelID      string
+	GrafanaURL   string
+	Title        string
+}
+
+// ParsePanelURL reads a dashboard UID and panel id from a Grafana panel link.
+// The link looks like https://grafana.example/d/<uid>/<slug>?viewPanel=4
+func ParsePanelURL(raw string) (PanelLink, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return PanelLink{}, fmt.Errorf("panel url is required")
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return PanelLink{}, fmt.Errorf("panel url must be an http(s) Grafana link")
+	}
+	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
+	uid := ""
+	slug := ""
+	for i, part := range parts {
+		if part != "d" && part != "d-solo" {
+			continue
+		}
+		if i+1 < len(parts) {
+			uid = parts[i+1]
+		}
+		if i+2 < len(parts) {
+			slug = parts[i+2]
+		}
+		break
+	}
+	if uid == "" {
+		return PanelLink{}, fmt.Errorf("panel url needs a dashboard path like /d/<uid>")
+	}
+	panel := ""
+	for _, key := range []string{"viewPanel", "editPanel", "panelId"} {
+		if value := strings.TrimSpace(parsed.Query().Get(key)); value != "" {
+			panel = value
+			break
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(panel), "panel-") {
+		panel = panel[len("panel-"):]
+	}
+	id, err := strconv.Atoi(panel)
+	if err != nil || id <= 0 {
+		return PanelLink{}, fmt.Errorf("panel url needs viewPanel or panelId")
+	}
+	title := ""
+	if slug != "" {
+		title = strings.TrimSpace(strings.ReplaceAll(slug, "-", " "))
+	}
+	return PanelLink{
+		DashboardUID: uid,
+		PanelID:      strconv.Itoa(id),
+		GrafanaURL:   parsed.Scheme + "://" + parsed.Host,
+		Title:        title,
+	}, nil
 }
 
 func Open(raw json.RawMessage) (connectors.Connector, error) {
@@ -96,12 +165,45 @@ func SearchDashboards(ctx context.Context, cfg Config, query string) ([]Dashboar
 	return out, nil
 }
 
+// LogPanel is one Loki panel that can be used as a log source.
+type LogPanel struct {
+	ID    int    `json:"id"`
+	Title string `json:"title"`
+	Query string `json:"query,omitempty"`
+}
+
+// ListLogPanels returns Loki panels on a dashboard, including panels nested in rows.
+func ListLogPanels(ctx context.Context, cfg Config, dashboardUID string) ([]LogPanel, error) {
+	if strings.TrimSpace(cfg.MCPURL) == "" {
+		return nil, fmt.Errorf("grafana mcp: url is required")
+	}
+	dashboardUID = strings.TrimSpace(dashboardUID)
+	if dashboardUID == "" {
+		return nil, fmt.Errorf("grafana mcp: dashboard uid is required")
+	}
+	client := newCallClient(cfg)
+	raw, err := client.call(ctx, "get_dashboard_by_uid", map[string]any{"uid": dashboardUID})
+	if err != nil {
+		return nil, err
+	}
+	var payload any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, fmt.Errorf("grafana mcp: dashboard: %w", err)
+	}
+	var panels []LogPanel
+	collectLogPanels(payload, &panels)
+	return panels, nil
+}
+
 func readDashboard(ctx context.Context, cfg Config, window connectors.Window) ([]connectors.Record, error) {
 	from, to := windowBounds(window)
 	client := newCallClient(cfg)
-	raw, err := client.call(ctx, "get_dashboard_panel_queries", map[string]any{
-		"uid": cfg.DashboardUID,
-	})
+	args := map[string]any{"uid": cfg.DashboardUID}
+	panelID, panelSet := panelIDOf(cfg.PanelID)
+	if panelSet {
+		args["panelId"] = panelID
+	}
+	raw, err := client.call(ctx, "get_dashboard_panel_queries", args)
 	if err != nil {
 		return nil, err
 	}
@@ -109,9 +211,17 @@ func readDashboard(ctx context.Context, cfg Config, window connectors.Window) ([
 	if err != nil {
 		return nil, err
 	}
-	logs := logQueries(queries)
+	queries = selectPanelQueries(queries, cfg.PanelTitle, panelSet)
+	logs := logQueries(queries, panelSet)
 	if len(logs) == 0 {
-		return nil, fmt.Errorf("dashboard %s has no Loki log panels", cfg.DashboardUID)
+		if panelSet {
+			name := strings.TrimSpace(cfg.PanelTitle)
+			if name == "" {
+				name = cfg.PanelID
+			}
+			return nil, fmt.Errorf("panel %s has no log queries", name)
+		}
+		return nil, fmt.Errorf("dashboard %s has no log panels", cfg.DashboardUID)
 	}
 	limit := window.Limit
 	if limit <= 0 || limit > 100 {
@@ -122,14 +232,26 @@ func readDashboard(ctx context.Context, cfg Config, window connectors.Window) ([
 		if window.Capped(len(records)) {
 			break
 		}
-		body, err := client.call(ctx, "query_loki_logs", map[string]any{
-			"datasourceUid": q.datasourceUID,
-			"logql":         q.expr,
-			"startRfc3339":  from.Format(time.RFC3339Nano),
-			"endRfc3339":    to.Format(time.RFC3339Nano),
-			"limit":         limit,
-			"direction":     "forward",
-		})
+		var body json.RawMessage
+		var err error
+		if isClickHouse(q.kind) {
+			body, err = client.call(ctx, "query_clickhouse", map[string]any{
+				"datasourceUid": q.datasourceUID,
+				"query":         q.expr,
+				"start":         from.Format(time.RFC3339Nano),
+				"end":           to.Format(time.RFC3339Nano),
+				"limit":         limit,
+			})
+		} else {
+			body, err = client.call(ctx, "query_loki_logs", map[string]any{
+				"datasourceUid": q.datasourceUID,
+				"logql":         q.expr,
+				"startRfc3339":  from.Format(time.RFC3339Nano),
+				"endRfc3339":    to.Format(time.RFC3339Nano),
+				"limit":         limit,
+				"direction":     "forward",
+			})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -145,6 +267,7 @@ func readDashboard(ctx context.Context, cfg Config, window connectors.Window) ([
 				Meta: map[string]string{
 					"dashboard": cfg.DashboardUID,
 					"panel":     q.title,
+					"panel_id":  strings.TrimSpace(cfg.PanelID),
 				},
 			}
 			if !rec.Timestamp.IsZero() {
@@ -187,6 +310,7 @@ type logQuery struct {
 	title         string
 	expr          string
 	datasourceUID string
+	kind          string
 }
 
 type logLine struct {
@@ -194,7 +318,125 @@ type logLine struct {
 	line string
 }
 
-func logQueries(queries []panelQuery) []logQuery {
+func selectPanelQueries(queries []panelQuery, title string, panelSet bool) []panelQuery {
+	title = strings.TrimSpace(title)
+	if !panelSet || title == "" {
+		return queries
+	}
+	var matched []panelQuery
+	titles := map[string]struct{}{}
+	for _, q := range queries {
+		titles[q.Title] = struct{}{}
+		if q.Title == title {
+			matched = append(matched, q)
+		}
+	}
+	if len(titles) <= 1 || len(matched) == 0 {
+		return queries
+	}
+	return matched
+}
+
+func collectLogPanels(v any, out *[]LogPanel) {
+	switch node := v.(type) {
+	case map[string]any:
+		if dash, ok := node["dashboard"]; ok {
+			collectLogPanels(dash, out)
+		}
+		if panels, ok := node["panels"].([]any); ok {
+			for _, panel := range panels {
+				collectLogPanels(panel, out)
+			}
+		}
+		if panel, ok := logPanelOf(node); ok {
+			*out = append(*out, panel)
+		}
+	case []any:
+		for _, item := range node {
+			collectLogPanels(item, out)
+		}
+	}
+}
+
+func logPanelOf(panel map[string]any) (LogPanel, bool) {
+	if strings.EqualFold(str(panel["type"]), "row") {
+		return LogPanel{}, false
+	}
+	id, ok := panelIDOf(panel["id"])
+	if !ok {
+		return LogPanel{}, false
+	}
+	targets, _ := panel["targets"].([]any)
+	var query string
+	for _, item := range targets {
+		target, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		expr := queryText(target)
+		_, kind := datasourceOf(target["datasource"])
+		if kind == "" {
+			_, kind = datasourceOf(panel["datasource"])
+		}
+		if expr == "" || !acceptLogQuery(kind, expr, strings.EqualFold(str(panel["type"]), "logs")) {
+			continue
+		}
+		query = expr
+		break
+	}
+	if query == "" {
+		return LogPanel{}, false
+	}
+	title := strings.TrimSpace(str(panel["title"]))
+	if title == "" {
+		title = fmt.Sprintf("Panel %d", id)
+	}
+	return LogPanel{ID: id, Title: title, Query: query}, true
+}
+
+func panelIDOf(v any) (int, bool) {
+	switch n := v.(type) {
+	case string:
+		n = strings.TrimSpace(n)
+		if n == "" {
+			return 0, false
+		}
+		id, err := strconv.Atoi(n)
+		if err != nil || id <= 0 {
+			return 0, false
+		}
+		return id, true
+	case float64:
+		if n != float64(int(n)) || int(n) <= 0 {
+			return 0, false
+		}
+		return int(n), true
+	case int:
+		if n <= 0 {
+			return 0, false
+		}
+		return n, true
+	case json.Number:
+		id, err := n.Int64()
+		if err != nil || id <= 0 {
+			return 0, false
+		}
+		return int(id), true
+	default:
+		return 0, false
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func logQueries(queries []panelQuery, panelSet bool) []logQuery {
 	var out []logQuery
 	for _, q := range queries {
 		expr := strings.TrimSpace(q.Processed)
@@ -204,10 +446,10 @@ func logQueries(queries []panelQuery) []logQuery {
 		if expr == "" || strings.TrimSpace(q.DatasourceUID) == "" {
 			continue
 		}
-		if !isLogDatasource(q.DatasourceType, expr) {
+		if !acceptLogQuery(q.DatasourceType, expr, panelSet) {
 			continue
 		}
-		out = append(out, logQuery{title: q.Title, expr: expr, datasourceUID: q.DatasourceUID})
+		out = append(out, logQuery{title: q.Title, expr: expr, datasourceUID: q.DatasourceUID, kind: q.DatasourceType})
 		if len(out) == 20 {
 			break
 		}
@@ -215,16 +457,37 @@ func logQueries(queries []panelQuery) []logQuery {
 	return out
 }
 
-func isLogDatasource(kind, expr string) bool {
+func queryText(target map[string]any) string {
+	return firstNonEmpty(str(target["expr"]), str(target["query"]), str(target["logql"]), str(target["rawSql"]))
+}
+
+func acceptLogQuery(kind, expr string, selected bool) bool {
 	kind = strings.ToLower(strings.TrimSpace(kind))
+	expr = strings.TrimSpace(expr)
 	switch {
-	case kind == "loki", strings.Contains(kind, "loki"), strings.Contains(kind, "victorialogs"), strings.Contains(kind, "victoria-logs"):
+	case kind == "loki" || strings.Contains(kind, "loki") || strings.Contains(kind, "victorialogs") || strings.Contains(kind, "victoria-logs"):
 		return true
-	case kind == "" && strings.HasPrefix(strings.TrimSpace(expr), "{"):
+	case kind == "" && strings.HasPrefix(expr, "{"):
 		return true
+	case isClickHouse(kind) && expr != "":
+		return selected || isLogSQL(expr)
 	default:
 		return false
 	}
+}
+
+func isClickHouse(kind string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(kind)), "clickhouse")
+}
+
+func isLogSQL(expr string) bool {
+	q := strings.ToLower(expr)
+	for _, needle := range []string{"body", "message", "otel_logs", "log_line", "logline", " from logs", " from log"} {
+		if strings.Contains(q, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 type panelQuery struct {
@@ -254,9 +517,15 @@ func parsePanelQueries(raw json.RawMessage) ([]panelQuery, error) {
 	out := make([]panelQuery, 0, len(list))
 	for _, item := range list {
 		uid, kind := datasourceOf(item["datasource"])
+		query := str(item["query"])
+		if strings.TrimSpace(query) == "" {
+			if target, ok := item["target"].(map[string]any); ok {
+				query = queryText(target)
+			}
+		}
 		out = append(out, panelQuery{
 			Title:          str(item["title"]),
-			Query:          str(item["query"]),
+			Query:          query,
 			Processed:      str(item["processedQuery"]),
 			DatasourceUID:  uid,
 			DatasourceType: kind,
@@ -343,6 +612,20 @@ func collectLogLines(v any, out *[]logLine) {
 				return
 			}
 		}
+		if rows, ok := node["rows"].([]any); ok {
+			for _, row := range rows {
+				rec, ok := row.(map[string]any)
+				if !ok {
+					continue
+				}
+				line, ts, ok := rowLog(rec)
+				if !ok {
+					continue
+				}
+				*out = append(*out, logLine{ts: ts, line: line})
+			}
+			return
+		}
 		if values, ok := node["values"].([]any); ok {
 			for _, pair := range values {
 				row, ok := pair.([]any)
@@ -372,6 +655,71 @@ func collectLogLines(v any, out *[]logLine) {
 	}
 }
 
+func rowLog(row map[string]any) (string, time.Time, bool) {
+	var ts time.Time
+	for _, key := range []string{"timestamp", "ts", "time", "datetime", "date", "observed_timestamp"} {
+		if v, ok := lookupFold(row, key); ok {
+			if parsed, ok := parseLogTime(v); ok {
+				ts = parsed
+				break
+			}
+		}
+	}
+	for _, key := range []string{"body", "message", "log", "line", "raw", "content", "log_line", "logline"} {
+		if v, ok := lookupFold(row, key); ok {
+			if text := stringify(v); text != "" {
+				return text, ts, true
+			}
+		}
+	}
+	if len(row) == 0 {
+		return "", time.Time{}, false
+	}
+	keys := make([]string, 0, len(row))
+	for key := range row {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if text := stringify(row[key]); text != "" {
+			parts = append(parts, key+"="+text)
+		}
+	}
+	if len(parts) == 0 {
+		return "", time.Time{}, false
+	}
+	return strings.Join(parts, " "), ts, true
+}
+
+func lookupFold(row map[string]any, name string) (any, bool) {
+	for key, value := range row {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+func stringify(v any) string {
+	switch t := v.(type) {
+	case string:
+		return strings.TrimSpace(t)
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case json.Number:
+		return t.String()
+	case nil:
+		return ""
+	default:
+		b, err := json.Marshal(t)
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
+}
+
 func parseLogTime(v any) (time.Time, bool) {
 	switch t := v.(type) {
 	case string:
@@ -379,7 +727,7 @@ func parseLogTime(v any) (time.Time, bool) {
 		if t == "" {
 			return time.Time{}, false
 		}
-		for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.000Z07:00"} {
+		for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.000Z07:00", "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05"} {
 			if ts, err := time.Parse(layout, t); err == nil {
 				return ts.UTC(), true
 			}
