@@ -5,6 +5,16 @@ import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
 import ExtractorEditor from "../components/ExtractorEditor.jsx";
 import LogSyncPanel from "../components/LogSyncPanel.jsx";
 import GrafanaSource from "../components/GrafanaSource.jsx";
+import { StartFrom, fromInstant } from "../components/WhenField.jsx";
+
+const SECTIONS = [
+  ["sync", "Sync"],
+  ["source", "Source"],
+  ["sample", "Sample"],
+  ["parser", "Parser"],
+  ["fields", "Fields"],
+  ["extractor", "Extractor"],
+];
 
 function configObject(config) {
   if (!config) return {};
@@ -49,8 +59,10 @@ export default function ApplicationDetail() {
   });
   const [hasPassword, setHasPassword] = useState(false);
   const [hasAPIKey, setHasAPIKey] = useState(false);
-  const [from, setFrom] = useState("");
-  const [useNow, setUseNow] = useState(true);
+  const [startMode, setStartMode] = useState("now");
+  const [startDate, setStartDate] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [section, setSection] = useState("sync");
   const [result, setResult] = useState(null);
   const [metadataSchema, setMetadataSchema] = useState(null);
   const [extractor, setExtractor] = useState(null);
@@ -81,6 +93,7 @@ export default function ApplicationDetail() {
         const connectors = catalogRes.connectors || [];
         setCatalog(catalogRes);
         setApp(application);
+        setSection(application.active_parser_id ? "sync" : "source");
         setSample(sampleRes.data || emptySample(id));
         setMetadataSchema(metaRes.data || null);
         setExtractor(extractorRes.data || null);
@@ -153,7 +166,7 @@ export default function ApplicationDetail() {
   }
 
   function windowBody() {
-    return { from: useNow ? "now" : from, limit: 80 };
+    return { from: fromInstant(startMode, startDate, startTime), limit: 80 };
   }
 
   async function saveConnector(event) {
@@ -217,7 +230,7 @@ export default function ApplicationDetail() {
     setNotice("");
     setResult(null);
     try {
-      const res = await api.generateParser(id, { from: useNow ? "now" : from, limit: 500 });
+      const res = await api.generateParser(id, { from: windowBody().from, limit: 500 });
       setResult(res.data);
       if (res.data.sample) {
         setSample(res.data.sample);
@@ -239,7 +252,7 @@ export default function ApplicationDetail() {
   const lines = sample.lines || [];
   const parserText = app?.active_parser_id
     ? typeof app.parser_success === "number"
-      ? `Active parser · ${app.parser_success.toFixed(1)}% match`
+      ? `Active, ${app.parser_success.toFixed(1)}% match`
       : "Active parser"
     : "No parser yet";
 
@@ -252,31 +265,19 @@ export default function ApplicationDetail() {
       {error && <p className="banner error">{error}</p>}
       {app && (
         <>
-          <p className="kicker">
-            {app.type || "application"}
-            {app.subtype ? ` / ${app.subtype}` : ""}
-          </p>
-          <h1>{app.name}</h1>
-          <p className="mono dim">{app.id}</p>
-          {notice && <p className="banner ok">{notice}</p>}
-          {busy && <p className="banner">{busy}</p>}
-          <LogSyncPanel
-            appId={id}
-            disabled={!!busy}
-            onNotice={setNotice}
-            onError={setError}
-          />
-          <section className="panel detect-jump">
+          <div className="page-head">
             <div>
-              <h2>Detection</h2>
+              <h1>{app.name}</h1>
               <p className="dim">
-                Base packs, extra rules, and ClickHouse findings live on a dedicated dashboard for this application.
+                {(app.type || "application") + (app.subtype ? ` / ${app.subtype}` : "")}
               </p>
             </div>
             <Link className="btn primary" to={`/applications/${id}/detection`}>
-              Open detection dashboard
+              Open detection
             </Link>
-          </section>
+          </div>
+          {notice && <p className="banner ok">{notice}</p>}
+          {busy && <p className="banner">{busy}</p>}
           <dl className="summary">
             <div>
               <dt>Connector</dt>
@@ -298,14 +299,24 @@ export default function ApplicationDetail() {
               <dt>Extractor</dt>
               <dd>
                 {extractor?.id
-                  ? `${Object.keys(extractor.mapping || {}).length} fields${extractor.source ? ` · ${extractor.source}` : ""}`
+                  ? `${Object.keys(extractor.mapping || {}).length} fields${extractor.source ? `, ${extractor.source}` : ""}`
                   : "Not set"}
               </dd>
             </div>
           </dl>
-          <div className="split">
+          <nav className="tabs" aria-label="Application">
+            {SECTIONS.map(([key, label]) => (
+              <button key={key} type="button" className={section === key ? "on" : ""} onClick={() => setSection(key)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+          {section === "sync" && (
+            <LogSyncPanel appId={id} disabled={!!busy} onNotice={setNotice} onError={setError} />
+          )}
+          {section === "source" && (
             <section className="panel">
-              <h2>Connector</h2>
+              <h2>Source</h2>
               <form className="stack" onSubmit={saveConnector}>
                 <label>
                   Type
@@ -374,19 +385,21 @@ export default function ApplicationDetail() {
                 </button>
               </form>
             </section>
-            <div className="stack">
-              <section className="panel">
-                <h2>Sample logs</h2>
-                <label className="check">
-                  <input type="checkbox" checked={useNow} onChange={(e) => setUseNow(e.target.checked)} />
-                  Start from now (falls back to the file head if the window is empty)
-                </label>
-                {!useNow && (
-                  <label>
-                    Start time
-                    <input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
-                  </label>
-                )}
+          )}
+          {section === "sample" && (
+              <section className="panel stack">
+                <h2>Sample</h2>
+                <StartFrom
+                  mode={startMode}
+                  onMode={setStartMode}
+                  date={startDate}
+                  time={startTime}
+                  onWhen={(date, time) => {
+                    setStartDate(date);
+                    setStartTime(time);
+                  }}
+                  disabled={!!busy}
+                />
                 <div className="row">
                   <button className="btn primary" type="button" onClick={resample} disabled={!!busy}>
                     Re-sample logs
@@ -418,7 +431,9 @@ export default function ApplicationDetail() {
                 )}
                 {lines.length > 40 && <p className="hint">Showing 40 of {lines.length} lines.</p>}
               </section>
-              <section className="panel">
+          )}
+          {section === "parser" && (
+              <section className="panel stack">
                 <h2>Parser</h2>
                 <p className="dim">
                   Regeneration pulls a fresh sample from the connector, builds a new grammar, and replaces the active parser when the match rate clears 90%.
@@ -435,15 +450,17 @@ export default function ApplicationDetail() {
                 )}
                 {result?.parser_run?.grammar && <pre className="logpane">{result.parser_run.grammar}</pre>}
               </section>
+          )}
+          {section === "fields" && (
               <section className="panel stack">
-                <h2>Metadata schema</h2>
+                <h2>Fields</h2>
                 <p className="dim">
                   Identify important metadata fields from logs. Review the JSON, edit it if needed, and save to the metadata schema.
                 </p>
                 <MetadataFieldsEditor
                   appId={id}
                   initialSchema={metadataSchema}
-                  sampleWindow={{ from: useNow ? "now" : from, limit: 100 }}
+                  sampleWindow={{ from: windowBody().from, limit: 100 }}
                   disabled={!!busy}
                   onSaved={(updatedApp, savedSchema) => {
                     if (updatedApp) setApp(updatedApp);
@@ -451,6 +468,8 @@ export default function ApplicationDetail() {
                   }}
                 />
               </section>
+          )}
+          {section === "extractor" && (
               <section className="panel stack">
                 <h2>Extractor</h2>
                 <p className="dim">
@@ -467,8 +486,7 @@ export default function ApplicationDetail() {
                   }}
                 />
               </section>
-            </div>
-          </div>
+          )}
         </>
       )}
     </main>

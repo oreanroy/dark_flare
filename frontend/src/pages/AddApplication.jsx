@@ -4,8 +4,9 @@ import { api } from "../api.js";
 import MetadataFieldsEditor from "../components/MetadataFieldsEditor.jsx";
 import ExtractorEditor from "../components/ExtractorEditor.jsx";
 import GrafanaSource from "../components/GrafanaSource.jsx";
+import { StartFrom, fromInstant } from "../components/WhenField.jsx";
 
-const STEPS = ["Identity", "Connector", "Sample", "Parser"];
+const STEPS = ["Identity", "Source", "Sample", "Parser", "Fields", "Extractor"];
 
 export default function AddApplication() {
   const navigate = useNavigate();
@@ -27,8 +28,9 @@ export default function AddApplication() {
     mcpUrl: "",
     grafanaUrl: "",
   });
-  const [from, setFrom] = useState("");
-  const [useNow, setUseNow] = useState(true);
+  const [startMode, setStartMode] = useState("now");
+  const [startDate, setStartDate] = useState("");
+  const [startTime, setStartTime] = useState("");
   const [app, setApp] = useState(null);
   const [sample, setSample] = useState([]);
   const [result, setResult] = useState(null);
@@ -74,16 +76,22 @@ export default function AddApplication() {
     };
   }
 
+  function sampleFrom() {
+    return fromInstant(startMode, startDate, startTime);
+  }
+
   async function saveApplication() {
-    setBusy("Saving application…");
+    setBusy(app ? "Saving source…" : "Saving application…");
     setError("");
     try {
-      const res = await api.createApplication({
-        name,
-        type,
-        subtype,
-        connector: connectorPayload(),
-      });
+      const res = app
+        ? await api.updateConnector(app.id, connectorPayload())
+        : await api.createApplication({
+            name,
+            type,
+            subtype,
+            connector: connectorPayload(),
+          });
       setApp(res.data);
       setStep(2);
     } catch (e) {
@@ -99,7 +107,7 @@ export default function AddApplication() {
     setError("");
     try {
       const res = await api.sampleLogs(app.id, {
-        from: useNow ? "now" : from,
+        from: sampleFrom(),
         limit: 40,
       });
       setSample(res.data.lines || []);
@@ -116,7 +124,7 @@ export default function AddApplication() {
     setError("");
     try {
       const res = await api.generateParser(app.id, {
-        from: useNow ? "now" : from,
+        from: sampleFrom(),
         limit: 200,
       });
       setResult(res.data);
@@ -131,17 +139,39 @@ export default function AddApplication() {
     }
   }
 
+  function canOpen(index) {
+    if (index <= 1) return true;
+    if (!app) return false;
+    if (index === 2) return true;
+    if (!result) return false;
+    if (index === 3) return true;
+    if (!result.saved) return false;
+    if (index === 4) return true;
+    return metadataSaved;
+  }
+
+  const stepCopy = [
+    "Name the application and the kind of logs it writes.",
+    "Choose where those logs are read from.",
+    "Pull a few lines so the parser has something to learn.",
+    "A parser is saved only when it matches at least 90% of the sample.",
+    "Choose the values from a log line that detection should keep.",
+    "Turn those values into fields on every parsed event.",
+  ];
+
   return (
     <main className="page narrow">
-      <p className="kicker">Onboard</p>
       <h1>Add application</h1>
       <ol className="steps">
         {STEPS.map((label, i) => (
           <li key={label} className={i === step ? "on" : i < step ? "done" : ""}>
-            {label}
+            <button type="button" disabled={!canOpen(i) || i === step} onClick={() => setStep(i)}>
+              {label}
+            </button>
           </li>
         ))}
       </ol>
+      <p className="step-copy">{stepCopy[step]}</p>
       {error && <p className="banner error">{error}</p>}
       {busy && <p className="banner">{busy}</p>}
 
@@ -260,7 +290,7 @@ export default function AddApplication() {
               type="submit"
               disabled={!!busy || (connectorType === "grafana_mcp" && !grafana.dashboardUid)}
             >
-              Save and sample
+              {app ? "Save source" : "Save and continue"}
             </button>
           </div>
         </form>
@@ -268,16 +298,17 @@ export default function AddApplication() {
 
       {step === 2 && (
         <div className="stack">
-          <label className="check">
-            <input type="checkbox" checked={useNow} onChange={(e) => setUseNow(e.target.checked)} />
-            Start from now (falls back to file head if the window is empty)
-          </label>
-          {!useNow && (
-            <label>
-              Start time
-              <input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} />
-            </label>
-          )}
+          <StartFrom
+            mode={startMode}
+            onMode={setStartMode}
+            date={startDate}
+            time={startTime}
+            onWhen={(date, time) => {
+              setStartDate(date);
+              setStartTime(time);
+            }}
+            disabled={!!busy}
+          />
           <div className="row">
             <button className="btn" type="button" onClick={() => setStep(1)}>
               Back
@@ -303,46 +334,61 @@ export default function AddApplication() {
               : `Not saved. Match ${result.parser_run?.success_percent}% — below the 90% bar.`}
           </p>
           <pre className="logpane">{result.parser_run?.grammar}</pre>
-          <section className="panel stack">
-            <h2>Important metadata fields</h2>
-            <p className="dim">
-              Identify security-relevant metadata fields from the sampled logs. Review the JSON, edit it if needed, and save to the metadata schema.
-            </p>
-            <MetadataFieldsEditor
-              appId={app?.id}
-              sampleWindow={{ from: useNow ? "now" : from, limit: 100 }}
-              disabled={!!busy}
-              onSaved={(updatedApp) => {
-                if (updatedApp) setApp(updatedApp);
-                setMetadataSaved(true);
-              }}
-            />
-          </section>
-          {metadataSaved && (
-            <section className="panel stack">
-              <h2>Extractor</h2>
-              <p className="dim">
-                Generate an extractor from the parser and metadata fields, test it on the sample, then save it.
-              </p>
-              <ExtractorEditor
-                appId={app?.id}
-                canGenerate={!!result?.saved && metadataSaved}
-                disabled={!!busy}
-                onSaved={(updatedApp) => {
-                  if (updatedApp) setApp(updatedApp);
-                }}
-              />
-            </section>
-          )}
           <div className="row">
+            <button className="btn" type="button" onClick={() => setStep(2)}>
+              Back
+            </button>
+            <button className="btn primary" type="button" disabled={!result.saved} onClick={() => setStep(4)}>
+              Continue to fields
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div className="stack">
+          <MetadataFieldsEditor
+            appId={app?.id}
+            sampleWindow={{ from: sampleFrom(), limit: 100 }}
+            disabled={!!busy}
+            onSaved={(updatedApp) => {
+              if (updatedApp) setApp(updatedApp);
+              setMetadataSaved(true);
+              setStep(5);
+            }}
+          />
+          <div className="row">
+            <button className="btn" type="button" onClick={() => setStep(3)}>
+              Back
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 5 && (
+        <div className="stack">
+          <ExtractorEditor
+            appId={app?.id}
+            canGenerate={!!result?.saved && metadataSaved}
+            disabled={!!busy}
+            onSaved={(updatedApp) => {
+              if (updatedApp) setApp(updatedApp);
+            }}
+          />
+          <div className="row">
+            <button className="btn" type="button" onClick={() => setStep(4)}>
+              Back
+            </button>
             {app?.id && (
               <button className="btn" type="button" onClick={() => navigate(`/applications/${app.id}`)}>
-                Open application
+                Open setup
               </button>
             )}
-            <button className="btn primary" type="button" onClick={() => navigate("/")}>
-              Back to bench
-            </button>
+            {app?.id && (
+              <button className="btn primary" type="button" onClick={() => navigate(`/applications/${app.id}/detection`)}>
+                Open detection
+              </button>
+            )}
           </div>
         </div>
       )}

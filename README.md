@@ -1,6 +1,6 @@
 # Dark Flare
 
-An opensource SIEM (security information and event management) software.
+A SIEM (security information and event management) software.
 
 ## Features
 
@@ -174,6 +174,10 @@ Base detection packs (in Go under `backend/internal/anomaly_rules`; human-readab
 | `database` | `Database()` | `anomaly_rules/relational_database.txt` |
 | `database` / `redis` | `Redis()` | `anomaly_rules/relational_database.txt` |
 | WAF / CRS classes (on `web_server`) | — | `anomaly_rules/waf.txt` |
+
+## License
+
+Commercial Use – No Modification License (CUNM) v1.0. Copyright (c) 2026 Rahul Kumar Roy. See [LICENSE](LICENSE).
 
 
 

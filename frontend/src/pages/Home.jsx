@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 import { api } from "../api.js";
 
 function parserLabel(app) {
-  if (!app.active_parser_id) return "none";
-  if (typeof app.parser_success === "number") return `active · ${app.parser_success.toFixed(1)}%`;
-  return "active";
+  if (!app.active_parser_id) return "No parser";
+  if (typeof app.parser_success === "number") return `${app.parser_success.toFixed(0)}% match`;
+  return "Parser ready";
 }
 
 export default function Home() {
@@ -24,11 +24,9 @@ export default function Home() {
   return (
     <main className="page">
       <section className="hero">
-        <p className="kicker">SOC control plane</p>
-        <h1>Watch the wire. Keep only the metadata.</h1>
+        <h1>Applications</h1>
         <p className="lede">
-          Dark Flare sits on your existing log streams, infers a grammar, and stores
-          parsers — not raw traffic.
+          Each application is a log source with a parser. Open one to investigate a time window.
         </p>
         <Link className="btn primary" to="/applications/new">
           Add application
@@ -36,40 +34,44 @@ export default function Home() {
       </section>
       {error && <p className="banner error">{error}</p>}
       <section>
-        <div className="section-head">
-          <h2>Configured applications</h2>
-          <p className="dim mono">{loaded ? `${apps.length} onboarded` : "loading"}</p>
-        </div>
         {loaded && apps.length === 0 && !error && (
-          <article className="card empty">
+          <article className="card">
             <h2>No applications yet</h2>
-            <p>Connect a log source, sample it, then generate a parser.</p>
+            <p>Add one, connect a log source, and generate a parser before you investigate.</p>
           </article>
         )}
         {apps.length > 0 && (
           <ul className="app-list">
             {apps.map((app) => (
-              <li key={app.id}>
-                <Link className="app-row" to={`/applications/${app.id}`}>
-                  <div>
-                    <p className="mono dim">{app.id.slice(0, 8)}</p>
-                    <h3>{app.name}</h3>
-                    <p className="meta">
-                      <span>{app.type || "untyped"}</span>
-                      {app.subtype && <span> / {app.subtype}</span>}
-                    </p>
-                  </div>
-                  <p className="stat">
-                    <b>Connector</b>
-                    {app.connector_type || app.connector?.type || "—"}
-                    <span className="dim"> {app.log_source || app.connector?.log_source || ""}</span>
+              <li key={app.id} className="app-row">
+                <div>
+                  <h3>
+                    <Link className="app-name" to={`/applications/${app.id}`}>
+                      {app.name}
+                    </Link>
+                  </h3>
+                  <p className="dim">
+                    {app.type || "untyped"}
+                    {app.subtype ? ` / ${app.subtype}` : ""}
                   </p>
-                  <p className="stat">
-                    <b>Sample</b>
-                    {app.sample_count || 0} lines
-                  </p>
-                  <p className={app.active_parser_id ? "pill on" : "pill"}>{parserLabel(app)}</p>
-                </Link>
+                </div>
+                <p className="stat">
+                  <b>Source</b>
+                  {app.connector_type || app.connector?.type || "—"}
+                </p>
+                <p className="stat">
+                  <b>Sample</b>
+                  {app.sample_count || 0} lines
+                </p>
+                <p className={app.active_parser_id ? "pill on" : "pill"}>{parserLabel(app)}</p>
+                <div className="app-actions">
+                  <Link className="btn" to={`/applications/${app.id}`}>
+                    Setup
+                  </Link>
+                  <Link className="btn primary" to={`/applications/${app.id}/detection`}>
+                    Detection
+                  </Link>
+                </div>
               </li>
             ))}
           </ul>

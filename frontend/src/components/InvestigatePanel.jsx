@@ -1,104 +1,12 @@
 import { Fragment, useEffect, useState } from "react";
 import { api } from "../api.js";
-
-const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
-
-const PRESETS = [
-  { id: "now", label: "Now" },
-  { id: "today", label: "Today 00:00" },
-  { id: "yesterday", label: "Yesterday" },
-  { id: "7d", label: "7 days ago" },
-  { id: "30d", label: "30 days ago" },
-];
-
-function pad(n) {
-  return String(n).padStart(2, "0");
-}
-
-function partsFromDate(d) {
-  if (!(d instanceof Date) || Number.isNaN(d.getTime())) return { date: "", time: "" };
-  return {
-    date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-    time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
-  };
-}
-
-function combineLocal(date, time) {
-  if (!date || !time) return null;
-  const d = new Date(`${date}T${time}`);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
+import { TIMEZONE, WhenField, combineLocal } from "./WhenField.jsx";
 
 function formatStamp(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
-function formatChosen(date, time) {
-  const d = combineLocal(date, time);
-  if (!d) return "";
-  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
-function presetDate(id) {
-  const d = new Date();
-  d.setSeconds(0, 0);
-  if (id === "today") {
-    d.setHours(0, 0, 0, 0);
-  } else if (id === "yesterday") {
-    d.setDate(d.getDate() - 1);
-    d.setHours(0, 0, 0, 0);
-  } else if (id === "7d") {
-    d.setDate(d.getDate() - 7);
-  } else if (id === "30d") {
-    d.setDate(d.getDate() - 30);
-  }
-  return d;
-}
-
-function WhenPicker({ label, date, time, disabled, onChange }) {
-  const chosenLabel = formatChosen(date, time);
-  return (
-    <div className="when-picker">
-      <span className="field-label">{label}</span>
-      <div className="when-fields">
-        <label>
-          Date
-          <input type="date" value={date} onChange={(e) => onChange(e.target.value, time)} disabled={disabled} />
-        </label>
-        <label>
-          Time
-          <input
-            type="time"
-            step="60"
-            value={time}
-            onChange={(e) => onChange(date, e.target.value)}
-            disabled={disabled}
-          />
-        </label>
-      </div>
-      <div className="when-presets" role="group" aria-label={label}>
-        {PRESETS.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            disabled={disabled}
-            onClick={() => {
-              const parts = partsFromDate(presetDate(p.id));
-              onChange(parts.date, parts.time);
-            }}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-      <p className="hint">
-        {chosenLabel ? `${chosenLabel} · ${TIMEZONE}` : `Choose a date and time in ${TIMEZONE}.`}
-      </p>
-    </div>
-  );
 }
 
 function Sev({ value }) {
@@ -119,6 +27,8 @@ export default function InvestigatePanel({ appId }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [askDelete, setAskDelete] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   async function refreshList(keepId) {
     const res = await api.listInvestigations(appId);
@@ -129,13 +39,36 @@ export default function InvestigatePanel({ appId }) {
 
   useEffect(() => {
     let cancel = false;
+    setSelected(null);
+    setView(null);
+    setComposing(false);
+    setLoaded(false);
     api
       .listInvestigations(appId)
-      .then((res) => {
-        if (!cancel) setCases(res.data || []);
+      .then(async (res) => {
+        if (cancel) return;
+        const rows = res.data || [];
+        setCases(rows);
+        if (!rows[0]) {
+          setComposing(true);
+          return;
+        }
+        setSelected(rows[0].id);
+        setBusy("Loading investigation…");
+        try {
+          const detail = await api.getInvestigation(appId, rows[0].id);
+          if (!cancel) setView(detail.data);
+        } catch (e) {
+          if (!cancel) setError(e.message);
+        } finally {
+          if (!cancel) setBusy("");
+        }
       })
       .catch((e) => {
         if (!cancel) setError(e.message);
+      })
+      .finally(() => {
+        if (!cancel) setLoaded(true);
       });
     return () => {
       cancel = true;
@@ -175,6 +108,7 @@ export default function InvestigatePanel({ appId }) {
       const data = res.data;
       setView(data);
       setSelected(data?.investigation?.id || null);
+      setComposing(false);
       setNotice(data?.investigation?.coverage_note || "Investigation complete.");
       await refreshList(data?.investigation?.id);
     } catch (e) {
@@ -197,11 +131,18 @@ export default function InvestigatePanel({ appId }) {
     setBusy("Deleting investigation…");
     try {
       await api.deleteInvestigation(appId, inv.id);
+      const res = await api.listInvestigations(appId);
+      const rows = res.data || [];
+      setCases(rows);
       if (selected === inv.id) {
-        setSelected(null);
-        setView(null);
+        if (rows[0]) {
+          await openCase(rows[0].id);
+        } else {
+          setSelected(null);
+          setView(null);
+          setComposing(true);
+        }
       }
-      await refreshList("");
       setNotice(`Deleted ${inv.name}.`);
     } catch (e) {
       setError(e.message);
@@ -222,60 +163,22 @@ export default function InvestigatePanel({ appId }) {
 
   return (
     <section className="panel stack investigate-panel" id="investigate">
-      <div className="detect-hero">
-        <div>
-          <h2>Investigate</h2>
-          <p className="dim">
-            A named case over a time window. Findings stay on this case and can be deleted when it is done.
-          </p>
-        </div>
-      </div>
-      <label>
-        Name
-        <input value={name} onChange={(e) => setName(e.target.value)} disabled={locked} placeholder="login-probe" />
-      </label>
-      <div className="investigate-times">
-        <WhenPicker
-          label="Start"
-          date={fromDate}
-          time={fromTime}
-          disabled={locked}
-          onChange={(date, time) => {
-            setFromDate(date);
-            setFromTime(time);
-          }}
-        />
-        <WhenPicker
-          label="End"
-          date={toDate}
-          time={toTime}
-          disabled={locked}
-          onChange={(date, time) => {
-            setToDate(date);
-            setToTime(time);
-          }}
-        />
-      </div>
-      <p className="hint">
-        Times use {TIMEZONE}. The window can be up to 7 days. Missing logs are synced without moving the live checkpoint.
-      </p>
-      <div className="row">
-        <button className="btn primary" type="button" disabled={locked || !name || !start || !end} onClick={() => run(false)}>
-          Investigate
-        </button>
-        <button className="btn" type="button" disabled={locked || !name || !start || !end} onClick={() => run(true)}>
-          Deeper scan
+      <div className="workbench-head">
+        <h2>Investigations</h2>
+        <button className="btn" type="button" disabled={locked} onClick={() => setComposing((open) => !open)}>
+          {composing ? "Hide form" : "New investigation"}
         </button>
       </div>
+      <p className="dim">A named case for a time window. It stays separate from the live scan.</p>
       {error && <p className="banner error">{error}</p>}
       {notice && <p className="banner ok">{notice}</p>}
       {busy && <p className="banner">{busy}</p>}
 
-      <div className="investigate-cases">
-        {cases.length === 0 ? (
-          <p className="dim">No investigations yet.</p>
-        ) : (
-          cases.map((row) => (
+      <div className="workbench">
+        <div className="case-index">
+          {!loaded ? <p className="dim">Loading investigations…</p> : null}
+          {loaded && cases.length === 0 ? <p className="dim">No investigations yet.</p> : null}
+          {cases.map((row) => (
             <button
               key={row.id}
               type="button"
@@ -286,23 +189,64 @@ export default function InvestigatePanel({ appId }) {
               <b>{row.name}</b>
               <span className="dim">{row.status}</span>
               <span className="dim">
-                {row.finding_count} findings · {row.incident_count} incidents
+                {row.finding_count} findings, {row.incident_count} incidents
               </span>
             </button>
-          ))
-        )}
-      </div>
-
+          ))}
+        </div>
+        <div className="case-stage">
+          {composing ? (
+            <div className="stack composer">
+              <label>
+                Name
+                <input value={name} onChange={(e) => setName(e.target.value)} disabled={locked} placeholder="login-probe" />
+              </label>
+              <div className="investigate-times">
+                <WhenField
+                  label="Start"
+                  date={fromDate}
+                  time={fromTime}
+                  disabled={locked}
+                  onChange={(date, time) => {
+                    setFromDate(date);
+                    setFromTime(time);
+                  }}
+                />
+                <WhenField
+                  label="End"
+                  date={toDate}
+                  time={toTime}
+                  disabled={locked}
+                  onChange={(date, time) => {
+                    setToDate(date);
+                    setToTime(time);
+                  }}
+                />
+              </div>
+              <p className="hint">
+                Times use {TIMEZONE}. The window can be up to 7 days. Missing logs are synced without moving the live checkpoint.
+              </p>
+              <div className="row">
+                <button className="btn primary" type="button" disabled={locked || !name || !start || !end} onClick={() => run(false)}>
+                  Investigate
+                </button>
+                <button className="btn" type="button" disabled={locked || !name || !start || !end} onClick={() => run(true)}>
+                  Deeper scan
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {loaded && !composing && !inv ? <p className="dim">Select an investigation.</p> : null}
       {inv && (
         <div className="stack">
           <div className="detect-hero">
             <div>
               <h3>{inv.name}</h3>
               <p className="dim">
-                {formatStamp(inv.from)} – {formatStamp(inv.to)} · {TIMEZONE}
-                {inv.coverage_note ? ` · ${inv.coverage_note}` : ""}
-                {inv.note ? ` · ${inv.note}` : ""}
+                {formatStamp(inv.from)} to {formatStamp(inv.to)}, {TIMEZONE}
               </p>
+              {inv.coverage_note ? <p className="dim">{inv.coverage_note}</p> : null}
+              {inv.note ? <p className="dim">{inv.note}</p> : null}
             </div>
             {askDelete ? (
               <div className="row">
@@ -376,7 +320,7 @@ export default function InvestigatePanel({ appId }) {
                           <td>
                             <Sev value={f.severity} />
                           </td>
-                          <td title={f.evidence || ""}>{f.evidence || "—"}</td>
+                          <td className="evidence" title={f.evidence || ""}>{f.evidence || "—"}</td>
                         </tr>
                         {payload ? (
                           <tr>
@@ -403,6 +347,8 @@ export default function InvestigatePanel({ appId }) {
           )}
         </div>
       )}
+        </div>
+      </div>
     </section>
   );
 }

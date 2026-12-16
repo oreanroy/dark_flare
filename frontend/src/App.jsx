@@ -9,7 +9,8 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <NavLink to="/" className="brand">
-          <span className="flare">Dark</span> Flare
+          <span className="mark" aria-hidden="true" />
+          Dark Flare
         </NavLink>
         <nav>
           <NavLink to="/" end>

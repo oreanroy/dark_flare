@@ -47,7 +47,7 @@ function RuleTable({ title, rows, extra, onToggle, disabled }) {
   return (
     <section className="panel stack">
       <h2>
-        {title} <span className="dim">· {rows.length}</span>
+        {title} <span className="dim">({rows.length})</span>
       </h2>
       <div className="extract-table-wrap detect-table">
         <table className="extract-table">
@@ -108,6 +108,7 @@ export default function Detection() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [view, setView] = useState("investigations");
 
   async function load() {
     const [appRes, rulesRes, analyseRes, incidentsRes] = await Promise.allSettled([
@@ -239,28 +240,36 @@ export default function Detection() {
       <Link className="back" to={`/applications/${id}`}>
         ← {app?.name || "Application"}
       </Link>
-      <p className="kicker">Detection dashboard</p>
       <div className="detect-hero">
         <div>
           <h1>{app?.name || "Detection"}</h1>
-          <p className="mono dim">
+          <p className="dim">
             {(app?.type || "application") + (app?.subtype ? ` / ${app.subtype}` : "")}
-            {app?.id ? ` · ${app.id}` : ""}
           </p>
         </div>
         <div className="row detect-hero-actions">
           <button className="btn primary" type="button" onClick={scan} disabled={locked || !app}>
             Run scan
           </button>
-          <button className="btn" type="button" onClick={generate} disabled={locked || !app}>
-            Generate extra rules
-          </button>
         </div>
       </div>
       {error && <p className="banner error">{error}</p>}
       {notice && <p className="banner ok">{notice}</p>}
       {busy && <p className="banner">{busy}</p>}
-      <InvestigatePanel appId={id} />
+      <nav className="tabs" aria-label="Detection">
+        <button type="button" className={view === "investigations" ? "on" : ""} onClick={() => setView("investigations")}>
+          Investigations
+        </button>
+        <button type="button" className={view === "live" ? "on" : ""} onClick={() => setView("live")}>
+          Live scan
+        </button>
+        <button type="button" className={view === "rules" ? "on" : ""} onClick={() => setView("rules")}>
+          Rules
+        </button>
+      </nav>
+      {view === "investigations" && <InvestigatePanel appId={id} />}
+      {view === "live" && (
+        <>
       <section className="panel stack" id="analyse-job">
         <h2>Analysis job</h2>
         <p className="dim">
@@ -313,24 +322,6 @@ export default function Detection() {
           Save analysis settings
         </button>
       </section>
-      <dl className="summary compact">
-        <div>
-          <dt>Base pack</dt>
-          <dd>{builtin.length}</dd>
-        </div>
-        <div>
-          <dt>Extra rules</dt>
-          <dd>{extra.length}</dd>
-        </div>
-        <div>
-          <dt>Open incidents</dt>
-          <dd>{incidentFilter === "open" ? incidents.length : "—"}</dd>
-        </div>
-        <div>
-          <dt>Findings shown</dt>
-          <dd>{findings.length}</dd>
-        </div>
-      </dl>
       <section className="panel stack">
         <div className="detect-hero">
           <h2>Incidents</h2>
@@ -391,7 +382,7 @@ export default function Detection() {
         )}
       </section>
       <section className="panel stack">
-        <h2>{selectedIncident ? `Findings · ${selectedIncident.rule_name}` : "Findings"}</h2>
+        <h2>{selectedIncident ? `Findings for ${selectedIncident.rule_name}` : "Findings"}</h2>
         {selectedIncident ? (
           <p className="hint">
             Drill-down for {selectedIncident.group_key || "this campaign"}.{" "}
@@ -426,7 +417,7 @@ export default function Detection() {
                     <td>
                       <Sev value={f.severity} />
                     </td>
-                    <td title={f.evidence || ""}>{f.evidence || "—"}</td>
+                    <td className="evidence" title={f.evidence || ""}>{f.evidence || "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -434,10 +425,21 @@ export default function Detection() {
           </div>
         )}
       </section>
-      <div className="detect-split">
-        <RuleTable title="Base rules" rows={builtin} extra={false} disabled={locked} />
-        <RuleTable title="Extra rules" rows={extra} extra onToggle={toggle} disabled={locked} />
-      </div>
+        </>
+      )}
+      {view === "rules" && (
+        <>
+          <div className="row">
+            <button className="btn" type="button" onClick={generate} disabled={locked || !app}>
+              Generate extra rules
+            </button>
+          </div>
+          <div className="detect-split">
+            <RuleTable title="Base rules" rows={builtin} extra={false} disabled={locked} />
+            <RuleTable title="Extra rules" rows={extra} extra onToggle={toggle} disabled={locked} />
+          </div>
+        </>
+      )}
     </main>
   );
 }
